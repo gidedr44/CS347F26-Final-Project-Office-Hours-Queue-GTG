@@ -33,8 +33,24 @@ Your **project narrative** must begin with the project title, your team name, an
   * Include objects and their properties with some notion of those properties types
   * Include your intended relationships between your objects.
 
+Purpose: (Complete in google doc then paste here)
+* Hello
+
+Users:
+* Hello
+
+Features:
+* Hello
+
+Data:
+* Hello
+
+
 ## Claims
 
 Draft your expectation of which [claims](./claims.md) you will make for your project
 
 References are optional, but you may include "Works Cited" if that simplifies the explanation.
+
+DO THIS IN THE GOOGLE DOC. IT WILL BE EASIER TO KEEP TRACK OF WHO DID WHAT THERE.
+Link: https://docs.google.com/document/d/1YMpMzVhi1XkRBgWJaXpAU0GvltiSLauAduuuovv3Hs0/edit?tab=t.0
