@@ -33,11 +33,18 @@ Your **project narrative** must begin with the project title, your team name, an
   * Include objects and their properties with some notion of those properties types
   * Include your intended relationships between your objects.
 
-Purpose: (Complete in google doc then paste here)
-* Hello
+"How We Intend to Make the Office Hours Experience Better"
+Team Name: GTG
+Team Members: Philip, Kevin, Nolan, Gideon
+
+Purpose:
+* The purpose of our application is to make it easier for professors to hold office hours, and for students to attend them. As it stands now, each professor can hold office hours whenever and however they please. This may work for the professor, but it makes it hard on the students who must keep track of where and when the office hours are for every professor they have. Furthermore, professors may advertise or display their office hours differently, and with varying levels of detail on how they are conducted. This makes it difficult for students to find information about each one and know what to expect before attending. While this problem may seem trivial, it stands as an unnecessary obstacle for students to attend office hours. Especially when you consider that, in the modern day, students are already less likely to attend, due to tools like generative AI guiding them through solutions or even solving the problems for them. Our application aims to give students easy access to all of their professor’s office hours, while still giving professors the freedom to customize their own office hours as they please. Students can easily look up and reserve a spot in a professor's office hours. Professors can customize and provide information on how they want their office hours to work. This eliminates any headaches from either party, as all the information and services for students are in one place and the professor can simply reference the app when telling students where to find their office hours. Furthermore, the app can promote student-professor interactions, encouraging students to come to office hours and ask questions as opposed to turning to unverified tools/sources that may provide incorrect information.
 
 Users:
-* Hello
+* The application serves two primary users: professors and students. Each interacts with office hours from a different side, so the app gives each group its own tools while keeping all information in one shared place.
+* Professors need to manage both their office hours configuration and their office hours schedule. The configuration defines how their office hours work: whether students reserve time slots or join a first-come, first-served queue, where sessions take place (in person, online, or both), how long each slot lasts, and a description of what students should expect and prepare. This preserves each professor’s freedom to run office hours their own way while presenting the information consistently. The schedule has two parts. The future schedule lets professors set recurring weekly hours, add one-time sessions, and cancel or reschedule sessions, with affected students notified automatically. The live queue lets professors see who is waiting and why, call the next student, and mark students as helped or absent.
+* Students need to be able to search for professors and their office hours, and to view the sessions they have reserved. Searching/filtering by professor name or course shows each professor’s times, location, and format, and lets students reserve a slot or join a queue. A personal view lists their upcoming reservations, shows their position in any live queue, and allows them to cancel if plans change.
+
 
 Features:
 * Hello
