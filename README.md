@@ -5,6 +5,7 @@
 ## Sketch
 
 Your **design sketch** must...
+NOTE: THE DESIGN SKETCH IS LOCATED IN THE SKETCH FOLDER
 
 * **NOT DEPICT USER REGISTRATION, SIGN IN, NOR SIGNOUT**
 * depict the main "screens" for an unauthenticated user (e.g. landing page, else?)
