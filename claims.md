@@ -53,8 +53,9 @@ Note: **No more than three non-Basic claims can be made in a week.** Plan accord
 
 Claims marked with an asterisk (*) indicate that the claim should be evaluated at the end of the project, not during development.
 
-NOTE: DOCUMENT CLAIM PROGRESS IN THE GOOGLE DOC. IT WILL BE EASIER TO KEEP TRACK OF WHO DID WHAT THERE.
+NOTE: LINK TO GOOGLE DOC WITH COMPLETED CLAIMS LISTED.
 Link: https://docs.google.com/document/d/1YMpMzVhi1XkRBgWJaXpAU0GvltiSLauAduuuovv3Hs0/edit?tab=t.0
+
 
 ## Basic Claims
 
