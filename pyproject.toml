@@ -1,0 +1,7 @@
+[project]
+name = "cs347f26-final-project-office-hours-queue-gtg"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "django>=6.1.3",
+]
