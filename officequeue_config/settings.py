@@ -50,7 +50,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-ROOT_URLCONF = 'OfficeHoursQueue.urls'
+ROOT_URLCONF = 'officequeue_config.urls'
 
 TEMPLATES = [
     {
@@ -67,7 +67,7 @@ TEMPLATES = [
     },
 ]
 
-WSGI_APPLICATION = 'OfficeHoursQueue.wsgi.application'
+WSGI_APPLICATION = 'officequeue_config.wsgi.application'
 
 
 # Database
