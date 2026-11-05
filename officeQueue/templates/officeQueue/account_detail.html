@@ -1,0 +1,58 @@
+{% extends "base_generic.html" %}
+
+{% block title %}{{ account.name }} | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>{{ account.name }}</h1>
+
+  <p><strong>Role:</strong> {{ account.get_role_display }}</p>
+  <p><strong>Email:</strong> <a href="mailto:{{ account.email }}">{{ account.email }}</a></p>
+  <p><strong>Department:</strong> {{ account.department|default:"None" }}</p>
+
+  {% if account.is_professor %}
+    <div class="ms-4 mt-4">
+      <h2>Courses</h2>
+      <ul>
+        {% for course in account.courses.all %}
+          <li><a href="{{ course.get_absolute_url }}">{{ course }}</a></li>
+        {% empty %}
+          <li>No courses listed.</li>
+        {% endfor %}
+      </ul>
+
+      <h2>Upcoming office hours</h2>
+      <ul>
+        {% for block in upcoming_blocks %}
+          <li>
+            <a href="{{ block.get_absolute_url }}">
+              {{ block.block_date|date:"l, n/j/Y" }}, {{ block.start_time|time:"g:i A" }} – {{ block.end_time|time:"g:i A" }}
+            </a>
+            {% if block.course %}({{ block.course.course_number }}){% endif %}
+          </li>
+        {% empty %}
+          <li>No upcoming office hours.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% else %}
+    <p><strong>Major:</strong> {{ account.major|default:"Undeclared" }}</p>
+    {% if account.minor %}<p><strong>Minor:</strong> {{ account.minor }}</p>{% endif %}
+    {% if account.class_year %}<p><strong>Class year:</strong> {{ account.class_year }}</p>{% endif %}
+
+    <div class="ms-4 mt-4">
+      <h2>Upcoming reservations</h2>
+      <ul>
+        {% for entry in queue_entries %}
+          <li>
+            <a href="{{ entry.block.get_absolute_url }}">
+              {{ entry.block.professor }}, {{ entry.block.block_date|date:"n/j/Y" }} {{ entry.block.start_time|time:"g:i A" }}
+            </a>
+            (#{{ entry.queue_position }}, {{ entry.get_status_display }})
+          </li>
+        {% empty %}
+          <li>No upcoming reservations.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+{% endblock %}

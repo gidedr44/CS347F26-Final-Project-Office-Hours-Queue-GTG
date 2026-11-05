@@ -1,0 +1,32 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Office Hours {{ calendar_block.block_date|date:"n/j" }} | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>{{ calendar_block.get_block_type_display }}: <a href="{{ calendar_block.professor.get_absolute_url }}">{{ calendar_block.professor }}</a></h1>
+
+  <p><strong>Date:</strong> {{ calendar_block.block_date|date:"l, n/j/Y" }}</p>
+  <p><strong>Time:</strong> {{ calendar_block.start_time|time:"g:i A" }} – {{ calendar_block.end_time|time:"g:i A" }}</p>
+  {% if calendar_block.course %}
+    <p><strong>Course:</strong> <a href="{{ calendar_block.course.get_absolute_url }}">{{ calendar_block.course }}</a></p>
+  {% endif %}
+  {% if calendar_block.description %}
+    <p><strong>Details:</strong> {{ calendar_block.description|linebreaksbr }}</p>
+  {% endif %}
+
+  <div class="ms-4 mt-4">
+    <h2>Queue</h2>
+
+    {% for entry in calendar_block.queue_entries.all %}
+      <hr>
+      <p class="{% if entry.status == 'W' %}text-warning{% elif entry.status == 'I' %}text-success{% else %}text-muted{% endif %}">
+        {{ entry.get_status_display }}
+      </p>
+      <p><strong>{{ entry.queue_position }}.</strong> {{ entry.student }}</p>
+      {% if entry.question %}<p>{{ entry.question }}</p>{% endif %}
+      <p class="text-muted">Joined {{ entry.joined_at|time:"g:i A" }}</p>
+    {% empty %}
+      <p>Nobody is in the queue yet.</p>
+    {% endfor %}
+  </div>
+{% endblock %}
