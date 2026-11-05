@@ -1,0 +1,25 @@
+{% extends "base_generic.html" %}
+
+{% block title %}{{ course.course_number }} | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>{{ course.course_number }}-{{ course.section }}: {{ course.course_name }}</h1>
+
+  <p><strong>Professor:</strong> <a href="{{ course.professor.get_absolute_url }}">{{ course.professor }}</a></p>
+  <p><strong>Department:</strong> {{ course.department|default:"None" }}</p>
+
+  <div class="ms-4 mt-4">
+    <h2>Office hours for this course</h2>
+    <ul>
+      {% for block in course.blocks.all %}
+        <li>
+          <a href="{{ block.get_absolute_url }}">
+            {{ block.block_date|date:"l, n/j/Y" }}, {{ block.start_time|time:"g:i A" }} – {{ block.end_time|time:"g:i A" }}
+          </a>
+        </li>
+      {% empty %}
+        <li>No office hours scheduled for this course.</li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endblock %}

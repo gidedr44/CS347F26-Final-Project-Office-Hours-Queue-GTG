@@ -9,5 +9,9 @@ assert (_this_dir / "models.py").exists(), "officeQueue/urls.py should have a si
 
 urlpatterns = [
     path('', views.index, name='index'),
-    # path('StudentSearchPage/', views.student_search_page, name='student_search_page')
+    path('professors/', views.ProfessorListView.as_view(), name='professors'),
+    path('account/<int:pk>', views.AccountDetailView.as_view(), name='account-detail'),
+    path('courses/', views.CourseListView.as_view(), name='courses'),
+    path('course/<int:pk>', views.CourseDetailView.as_view(), name='course-detail'),
+    path('block/<int:pk>', views.CalendarBlockDetailView.as_view(), name='block-detail'),
 ]
