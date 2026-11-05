@@ -23,6 +23,27 @@
                     <li><a href="{% url 'professors' %}">Find a professor</a></li>
                     <li><a href="{% url 'courses' %}">All courses</a></li>
                 </ul>
+                <ul class="sidebar-nav">
+                    {% if user.is_authenticated %}
+                    <li>User: {{ user.get_username }}</li>
+                    {% if user.profile %}
+                    <li><a href="{{ user.profile.get_absolute_url }}">My profile</a></li>
+                    {% endif %}
+                    <li><a href="{% url 'my-reservations' %}">My reservations</a></li>
+                    {% if perms.officeQueue.can_manage_queue %}
+                    <li><a href="{% url 'my-queue' %}">Live queue</a></li>
+                    {% endif %}
+                    <li>
+                        <form id="logout-form" method="post" action="{% url 'account_logout' %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-link">Logout</button>
+                        </form>
+                    </li>
+                    {% else %}
+                    <li><a href="{% url 'account_login' %}?next={{ request.path }}">Login</a></li>
+                    <li><a href="{% url 'account_signup' %}">Sign up</a></li>
+                    {% endif %}
+                </ul>
                 {% endblock %}
             </div>
             <div class="col-sm-10 ">

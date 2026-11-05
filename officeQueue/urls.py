@@ -14,4 +14,6 @@ urlpatterns = [
     path('courses/', views.CourseListView.as_view(), name='courses'),
     path('course/<int:pk>', views.CourseDetailView.as_view(), name='course-detail'),
     path('block/<int:pk>', views.CalendarBlockDetailView.as_view(), name='block-detail'),
+    path('my-reservations/', views.MyReservationsView.as_view(), name='my-reservations'),
+    path('my-queue/', views.ProfessorQueueView.as_view(), name='my-queue'),
 ]

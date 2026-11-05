@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 from django.urls import reverse
 from django.db.models import UniqueConstraint
@@ -29,10 +30,16 @@ class UserAccounts(models.Model):
         STUDENT = 'S', 'Student'
         PROFESSOR = 'P', 'Professor'
 
+    # The login this profile belongs to, so views can use request.user.profile.
+    # Optional so professors can be listed (e.g. added via admin) before they sign up.
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True,
+        related_name='profile')
     name = models.CharField(max_length=200, help_text="First and last name")
-    email = models.EmailField(unique=True)
+    email = models.EmailField(blank=True)
     role = models.CharField(max_length=1, choices=Role.choices, default=Role.STUDENT)
-    university_id = models.CharField(max_length=20, unique=True)
+    # null=True so blank IDs are stored as NULL and don't collide on the unique constraint.
+    university_id = models.CharField(max_length=20, unique=True, null=True, blank=True)
     department = models.ForeignKey(
         Department, on_delete=models.SET_NULL, null=True, blank=True, related_name='users')
     major = models.CharField(max_length=100, blank=True)
@@ -154,6 +161,7 @@ class OfficeHourQueue(models.Model):
         ordering = ['block', 'queue_position']
         verbose_name = 'office hour queue entry'
         verbose_name_plural = 'office hour queue entries'
+        permissions = [('can_manage_queue', 'Can view and manage the office hours queue')]
 
     def __str__(self):
         return f'{self.queue_position}. {self.student} ({self.get_status_display()})'
