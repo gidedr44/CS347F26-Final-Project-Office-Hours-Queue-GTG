@@ -4,6 +4,10 @@
     list-style: none;
 }
 
+.form-narrow {
+    max-width: 36rem;
+}
+
 #logout-form {
   display: inline;
 }

@@ -1,0 +1,23 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Update Queue Entry | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>Update: {{ entry.student }}</h1>
+
+  <p><strong>Office hours:</strong>
+    <a href="{{ entry.block.get_absolute_url }}">
+      {{ entry.block.block_date|date:"l, n/j/Y" }}, {{ entry.block.start_time|time:"g:i A" }}
+    </a>
+    {% if entry.block.course %}({{ entry.block.course.course_number }}){% endif %}
+  </p>
+  <p><strong>Position:</strong> #{{ entry.queue_position }}</p>
+  {% if entry.question %}<p><strong>Question:</strong> {{ entry.question }}</p>{% endif %}
+
+  <form action="" method="post" class="form-narrow">
+    {% csrf_token %}
+    {% include "officeQueue/includes/form_fields.html" with form=form %}
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a href="{% url 'my-queue' %}" class="btn btn-link">Cancel</a>
+  </form>
+{% endblock %}
