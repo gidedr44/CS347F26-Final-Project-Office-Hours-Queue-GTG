@@ -2,6 +2,23 @@
 
 {% block title %}Office Hours {{ calendar_block.block_date|date:"n/j" }} | Office Hours Queue{% endblock %}
 
+{% block sidebar %}
+  {{ block.super }}
+  {% if user.is_authenticated and calendar_block.professor.user_id == user.id %}
+    {% if perms.officeQueue.change_calendarblock or perms.officeQueue.delete_calendarblock %}
+      <hr>
+      <ul class="sidebar-nav">
+        {% if perms.officeQueue.change_calendarblock %}
+          <li><a href="{% url 'block-update' calendar_block.pk %}">Edit office hours</a></li>
+        {% endif %}
+        {% if perms.officeQueue.delete_calendarblock %}
+          <li><a href="{% url 'block-delete' calendar_block.pk %}">Delete office hours</a></li>
+        {% endif %}
+      </ul>
+    {% endif %}
+  {% endif %}
+{% endblock %}
+
 {% block content %}
   <h1>{{ calendar_block.get_block_type_display }}: <a href="{{ calendar_block.professor.get_absolute_url }}">{{ calendar_block.professor }}</a></h1>
 
@@ -12,6 +29,10 @@
   {% endif %}
   {% if calendar_block.description %}
     <p><strong>Details:</strong> {{ calendar_block.description|linebreaksbr }}</p>
+  {% endif %}
+
+  {% if is_upcoming and calendar_block.block_type == 'O' and not user.profile.is_professor %}
+    <p><a href="{% url 'join-queue' calendar_block.pk %}" class="btn btn-primary">Join the queue</a></p>
   {% endif %}
 
   <div class="ms-4 mt-4">

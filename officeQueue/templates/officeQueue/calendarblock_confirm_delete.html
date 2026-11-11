@@ -1,0 +1,33 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Delete Office Hours | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>Delete office hours</h1>
+
+  <p>
+    {{ calendar_block.get_block_type_display }} on {{ calendar_block.block_date|date:"l, n/j/Y" }},
+    {{ calendar_block.start_time|time:"g:i A" }} – {{ calendar_block.end_time|time:"g:i A" }}
+    {% if calendar_block.course %}({{ calendar_block.course.course_number }}){% endif %}
+  </p>
+
+  {% with entries=calendar_block.queue_entries.all %}
+    {% if entries %}
+      <div class="alert alert-warning" role="alert">
+        <p>Deleting these office hours will also remove {{ entries|length }} queue entr{{ entries|length|pluralize:"y,ies" }}:</p>
+        <ul class="mb-0">
+          {% for entry in entries %}
+            <li>{{ entry.student }} ({{ entry.get_status_display }})</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <p>Are you sure you want to delete these office hours?</p>
+  <form action="" method="post">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-danger">Yes, delete</button>
+    <a href="{{ calendar_block.get_absolute_url }}" class="btn btn-link">Cancel</a>
+  </form>
+{% endblock %}

@@ -21,6 +21,7 @@
           <strong>{{ entry.queue_position }}.</strong>
           <a href="{{ entry.student.get_absolute_url }}">{{ entry.student }}</a>
           ({{ entry.get_status_display }})
+          — <a href="{% url 'queue-entry-update' entry.pk %}">Update status</a>
         </p>
         {% if entry.question %}<p>{{ entry.question }}</p>{% endif %}
       </div>

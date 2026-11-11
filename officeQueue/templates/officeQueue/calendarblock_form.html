@@ -1,0 +1,20 @@
+{% extends "base_generic.html" %}
+
+{% block title %}{% if calendar_block %}Edit{% else %}Add{% endif %} Office Hours | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>{% if calendar_block %}Edit office hours{% else %}Add office hours{% endif %}</h1>
+
+  {% if not form.fields.schedule.queryset.exists %}
+    <div class="alert alert-warning" role="alert">
+      You don't have any office hours schedules yet. Ask an administrator to create one for you first.
+    </div>
+  {% endif %}
+
+  <form action="" method="post" class="form-narrow">
+    {% csrf_token %}
+    {% include "officeQueue/includes/form_fields.html" with form=form %}
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a href="{% if calendar_block %}{{ calendar_block.get_absolute_url }}{% else %}{% url 'index' %}{% endif %}" class="btn btn-link">Cancel</a>
+  </form>
+{% endblock %}
