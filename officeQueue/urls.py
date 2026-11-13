@@ -21,4 +21,6 @@ urlpatterns = [
     path('block/create/', views.CalendarBlockCreate.as_view(), name='block-create'),
     path('block/<int:pk>/update/', views.CalendarBlockUpdate.as_view(), name='block-update'),
     path('block/<int:pk>/delete/', views.CalendarBlockDelete.as_view(), name='block-delete'),
+    path('account/<int:pk>/student/update/', views.ProfileStudentUpdate.as_view(), name='profile-student-update'),
+    path('account/<int:pk>/professor/update/', views.ProfileProfessorUpdate.as_view(), name='profile-professor-update'),
 ]

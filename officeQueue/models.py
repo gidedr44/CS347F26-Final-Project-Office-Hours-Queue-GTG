@@ -64,6 +64,10 @@ class UserAccounts(models.Model):
     def is_professor(self):
         return self.role == self.Role.PROFESSOR
 
+    @property
+    def is_student(self):
+        return self.role == self.Role.STUDENT
+
 
 class Course(models.Model):
     """A class section taught by a professor."""

@@ -11,11 +11,14 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 from pathlib import Path
+import environ
 import os
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
-
+env = environ.Env()
+# FYI: OS environment variables take precedence over variables from .env
+env.read_env(str(BASE_DIR / ".env"))
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
@@ -41,6 +44,9 @@ INSTALLED_APPS = [
     'officeQueue.apps.OfficequeueConfig',  # name of the app
     'allauth',
     'allauth.account',
+    'allauth.socialaccount',
+    'allauth.socialaccount.providers.google',
+    'allauth.socialaccount.providers.openid_connect',
 ]
 
 MIDDLEWARE = [
@@ -144,3 +150,41 @@ ACCOUNT_EMAIL_VERIFICATION = 'mandatory'
 
 # Redirect to home URL after login (Default redirects to /accounts/profile/)
 LOGIN_REDIRECT_URL = '/'
+
+# Third Party Account Providers
+SOCIALACCOUNT_PROVIDERS = {}
+
+GOOGLE_CLIENT_ID = env.str('GOOGLE_CLIENT_ID', default='')
+if GOOGLE_CLIENT_ID:
+    SOCIALACCOUNT_PROVIDERS['google'] = {
+        'APPS': [
+            {
+                'client_id': GOOGLE_CLIENT_ID,
+                'secret': env.str('GOOGLE_CLIENT_SECRET'),
+            },
+        ],
+        'SCOPE': ['profile', 'email'],
+        'OAUTH_PKCE_ENABLED': True,
+    }
+
+if env.bool('CANVAS_ENABLED', default=False):
+    CANVAS_PROXY = env.str('CANVAS_PROXY')
+    SOCIALACCOUNT_PROVIDERS['openid_connect'] = {
+        'APPS': [
+            {
+                'provider_id': 'canvas',
+                'name': 'JMU Canvas',
+                'client_id': env.str('CANVAS_CLIENT_ID'),
+                'secret': env.str('CANVAS_CLIENT_SECRET'),
+                'settings': {
+                    'server_url': f'{CANVAS_PROXY}/.well-known/oauth-authorization-server',
+                    'scope': ['openid'],
+                    'fetch_userinfo': True,
+                    'uid_field': 'id',
+                    'openid_configuration_overrides': {
+                        'userinfo_endpoint': f'{CANVAS_PROXY}/api/v1/users/self/profile',
+                    },
+                },
+            },
+        ],
+    }
