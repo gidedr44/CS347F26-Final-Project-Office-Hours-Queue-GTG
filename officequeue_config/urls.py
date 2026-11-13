@@ -23,8 +23,7 @@ from django.conf.urls.static import static
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('', RedirectView.as_view(url='officeQueue/')),
-    path('officeQueue/', include('officeQueue.urls')),
+    path('', include('officeQueue.urls')),
     path('accounts/', include('allauth.urls')),
 ]
 

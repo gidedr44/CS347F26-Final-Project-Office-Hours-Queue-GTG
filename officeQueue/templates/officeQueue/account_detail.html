@@ -7,6 +7,7 @@
 
   <p><strong>Role:</strong> {{ account.get_role_display }}</p>
   <p><strong>Email:</strong> <a href="mailto:{{ account.email }}">{{ account.email }}</a></p>
+  <p><strong>University ID:</strong> {{ account.university_id|default:"None" }}</p>
   <p><strong>Department:</strong> {{ account.department|default:"None" }}</p>
 
   {% if account.is_professor %}
@@ -55,4 +56,11 @@
       </ul>
     </div>
   {% endif %}
+  is student? {{account.is_student}}
+  {% if account.is_student %}
+    <a href="{% url 'profile-student-update' account.pk %}">Edit Profile (should be button figure it out!)</a>
+  {% else %}
+    <a href="{% url 'profile-professor-update' account.pk %}">Edit Profile (should be button figure it out!)</a>
+  {% endif %}
 {% endblock %}
+
