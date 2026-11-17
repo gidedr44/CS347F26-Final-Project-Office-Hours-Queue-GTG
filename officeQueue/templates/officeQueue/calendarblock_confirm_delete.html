@@ -24,9 +24,20 @@
     {% endif %}
   {% endwith %}
 
+  {% if calendar_block.series %}
+    <p>
+      This block repeats weekly on {{ calendar_block.series.get_days_display }}.
+      {% if following_count > 1 %}
+        Deleting it and all following blocks removes {{ following_count }} blocks
+        {% if following_entry_count %}and {{ following_entry_count }} queue entr{{ following_entry_count|pluralize:"y,ies" }}{% endif %}.
+      {% endif %}
+    </p>
+  {% endif %}
+
   <p>Are you sure you want to delete these office hours?</p>
   <form action="" method="post">
     {% csrf_token %}
+    {% include "officeQueue/includes/form_fields.html" with form=form %}
     <button type="submit" class="btn btn-danger">Yes, delete</button>
     <a href="{{ calendar_block.get_absolute_url }}" class="btn btn-link">Cancel</a>
   </form>

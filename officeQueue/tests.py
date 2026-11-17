@@ -5,7 +5,8 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import UserAccounts, Department, Course, OfficeHourSchedule, CalendarBlock, OfficeHourQueue
+from .models import (UserAccounts, Department, Course, OfficeHourSchedule, BlockSeries, CalendarBlock,
+                     OfficeHourQueue)
 
 
 class IndexViewTests(TestCase):
@@ -260,6 +261,13 @@ class FormTests(TestCase):
         data.update(overrides)
         return data
 
+    def _weekly_data(self, **overrides):
+        """POST data for the add office hours form, which repeats on chosen weekdays."""
+        data = self._block_data(days_of_week=['0', '2'])  # Mondays and Wednesdays
+        del data['block_date']
+        data.update(overrides)
+        return data
+
     # --- Join queue ------------------------------------------------------
 
     def test_join_queue_requires_login(self):
@@ -418,30 +426,69 @@ class FormTests(TestCase):
         self.assertEqual(response.context['form'].initial['block_type'], CalendarBlock.BlockType.OFFICE_HOURS)
 
         response = self.client.post(reverse('block-create'),
-                                    self._block_data(schedule=self.other_schedule.pk))
+                                    self._weekly_data(schedule=self.other_schedule.pk))
         self.assertEqual(response.status_code, 200)
         self.assertIn('schedule', response.context['form'].errors)
 
-    def test_block_create_saves_and_redirects_to_detail(self):
+    def test_block_create_form_offers_weekday_checkboxes_not_a_date(self):
         self.client.force_login(self.prof_user)
-        response = self.client.post(reverse('block-create'), self._block_data())
-        new_block = CalendarBlock.objects.get(description='King 248')
-        self.assertRedirects(response, new_block.get_absolute_url())
-        self.assertEqual(new_block.professor, self.prof)
+        response = self.client.get(reverse('block-create'))
+        self.assertNotIn('block_date', response.context['form'].fields)
+        self.assertContains(response, 'type="checkbox" name="days_of_week" value="0"')
+        self.assertContains(response, 'Wednesday')
 
-    def test_block_form_validation_errors(self):
+    def test_block_create_adds_a_block_on_each_chosen_weekday_in_schedule(self):
+        # Start the schedule in the past so only today onward gets blocks.
+        self.schedule.start_date = self.today - datetime.timedelta(days=14)
+        self.schedule.save()
         self.client.force_login(self.prof_user)
+        response = self.client.post(reverse('block-create'), self._weekly_data(), follow=True)
+        self.assertRedirects(response, self.prof.get_absolute_url())
+
+        expected = [self.today + datetime.timedelta(days=n) for n in range(31)
+                    if (self.today + datetime.timedelta(days=n)).weekday() in (0, 2)]
+        new_blocks = CalendarBlock.objects.filter(description='King 248')
+        self.assertEqual([b.block_date for b in new_blocks], expected)
+        self.assertTrue(all(b.schedule == self.schedule and b.course == self.course
+                            and b.start_time == datetime.time(13) and b.end_time == datetime.time(14)
+                            for b in new_blocks))
+        self.assertContains(response, f'Added {len(expected)} blocks to Fall.')
+
+    def test_block_create_errors_when_no_chosen_day_falls_in_schedule(self):
+        # A one-day schedule (tomorrow) can't hold blocks on any other weekday.
+        self.schedule.start_date = self.schedule.end_date = self.tomorrow
+        self.schedule.save()
+        other_day = str((self.tomorrow.weekday() + 1) % 7)
+        self.client.force_login(self.prof_user)
+        response = self.client.post(reverse('block-create'), self._weekly_data(days_of_week=[other_day]))
+        self.assertFormError(response.context['form'], 'days_of_week',
+                             'None of the selected days fall on an upcoming date in this schedule.')
+
+        response = self.client.post(reverse('block-create'), self._weekly_data(days_of_week=[]))
+        self.assertFormError(response.context['form'], 'days_of_week', 'This field is required.')
+        self.assertFalse(CalendarBlock.objects.filter(description='King 248').exists())
+
+    def test_block_create_rejects_end_time_before_start(self):
+        self.client.force_login(self.prof_user)
+        response = self.client.post(reverse('block-create'),
+                                    self._weekly_data(start_time='14:00', end_time='13:00'))
+        self.assertFormError(response.context['form'], 'end_time', 'End time must be after the start time.')
+        self.assertFalse(CalendarBlock.objects.filter(description='King 248').exists())
+
+    def test_block_update_validation_errors(self):
+        self.client.force_login(self.prof_user)
+        url = reverse('block-update', args=[self.block.pk])
         cases = {
             'end_time': ({'start_time': '14:00', 'end_time': '13:00'}, 'End time must be after the start time.'),
             'block_date': ({'block_date': (self.today - datetime.timedelta(days=1)).isoformat()},
                            'Invalid date - office hours cannot be in the past.'),
         }
         for field, (overrides, message) in cases.items():
-            response = self.client.post(reverse('block-create'), self._block_data(**overrides))
+            response = self.client.post(url, self._block_data(**overrides))
             self.assertFormError(response.context['form'], field, message)
 
         outside = (self.schedule.end_date + datetime.timedelta(days=1)).isoformat()
-        response = self.client.post(reverse('block-create'), self._block_data(block_date=outside))
+        response = self.client.post(url, self._block_data(block_date=outside))
         self.assertIn('within the schedule', response.context['form'].errors['block_date'][0])
         self.assertFalse(CalendarBlock.objects.filter(description='King 248').exists())
 
@@ -483,3 +530,103 @@ class FormTests(TestCase):
         self.assertContains(self.client.get(self.block.get_absolute_url()), join_url)
         self.client.force_login(self.prof_user)
         self.assertNotContains(self.client.get(self.block.get_absolute_url()), join_url)
+
+    # --- Weekly series ---------------------------------------------------
+
+    def _make_series(self):
+        """A Wednesday series with blocks tomorrow, in a week, and in two weeks."""
+        series = BlockSeries.objects.create(schedule=self.schedule, days_of_week='2')
+        blocks = [CalendarBlock.objects.create(
+            schedule=self.schedule, series=series, course=self.course, description='King 248',
+            block_date=self.tomorrow + datetime.timedelta(weeks=n),
+            start_time=datetime.time(13), end_time=datetime.time(14)) for n in range(3)]
+        return series, blocks
+
+    def _series_edit_data(self, block, **overrides):
+        data = self._block_data(block_date=block.block_date.isoformat(), apply_to='following')
+        data.update(overrides)
+        return data
+
+    def test_block_create_links_new_blocks_in_a_series(self):
+        self.client.force_login(self.prof_user)
+        self.client.post(reverse('block-create'), self._weekly_data(days_of_week=['2', '0']))
+        series = BlockSeries.objects.get()
+        self.assertEqual(series.days_of_week, '0,2')
+        self.assertEqual(series.schedule, self.schedule)
+        self.assertEqual(set(CalendarBlock.objects.filter(description='King 248')), set(series.blocks.all()))
+
+        response = self.client.get(series.blocks.first().get_absolute_url())
+        self.assertContains(response, 'Weekly on Monday, Wednesday')
+
+    def test_block_update_form_only_offers_series_choice_for_series_blocks(self):
+        _, blocks = self._make_series()
+        self.client.force_login(self.prof_user)
+        response = self.client.get(reverse('block-update', args=[blocks[0].pk]))
+        self.assertIn('apply_to', response.context['form'].fields)
+        self.assertContains(response, 'This and all following blocks in the series')
+        response = self.client.get(reverse('block-update', args=[self.block.pk]))
+        self.assertNotIn('apply_to', response.context['form'].fields)
+
+    def test_block_update_this_block_only_leaves_rest_of_series(self):
+        _, blocks = self._make_series()
+        self.client.force_login(self.prof_user)
+        self.client.post(reverse('block-update', args=[blocks[1].pk]),
+                         self._series_edit_data(blocks[1], apply_to='this', start_time='15:00', end_time='16:00'))
+        times = [b.start_time for b in CalendarBlock.objects.filter(pk__in=[b.pk for b in blocks])]
+        self.assertEqual(times, [datetime.time(13), datetime.time(15), datetime.time(13)])
+
+    def test_block_update_following_changes_this_and_later_blocks(self):
+        _, blocks = self._make_series()
+        self.client.force_login(self.prof_user)
+        response = self.client.post(
+            reverse('block-update', args=[blocks[1].pk]),
+            self._series_edit_data(blocks[1], start_time='15:00', end_time='16:00', description='King 250'),
+            follow=True)
+        self.assertRedirects(response, blocks[1].get_absolute_url())
+        self.assertContains(response, 'Updated 2 blocks in this series.')
+        updated = list(CalendarBlock.objects.filter(pk__in=[b.pk for b in blocks]))
+        self.assertEqual([(b.start_time, b.description) for b in updated], [
+            (datetime.time(13), 'King 248'),
+            (datetime.time(15), 'King 250'),
+            (datetime.time(15), 'King 250'),
+        ])
+        # Dates stay on their own weeks.
+        self.assertEqual([b.block_date for b in updated], [b.block_date for b in blocks])
+
+    def test_block_update_following_rejects_date_change(self):
+        _, blocks = self._make_series()
+        self.client.force_login(self.prof_user)
+        new_date = (blocks[0].block_date + datetime.timedelta(days=1)).isoformat()
+        response = self.client.post(reverse('block-update', args=[blocks[0].pk]),
+                                    self._series_edit_data(blocks[0], block_date=new_date))
+        self.assertFormError(response.context['form'], 'apply_to',
+                             'To change the date or schedule, choose "Only this block".')
+        blocks[0].refresh_from_db()
+        self.assertEqual(blocks[0].block_date, self.tomorrow)
+
+    def test_block_delete_offers_series_choice_and_counts_following(self):
+        _, blocks = self._make_series()
+        OfficeHourQueue.objects.create(block=blocks[2], student=self.student, queue_position=1)
+        self.client.force_login(self.prof_user)
+        response = self.client.get(reverse('block-delete', args=[blocks[1].pk]))
+        self.assertIn('apply_to', response.context['form'].fields)
+        self.assertContains(response, 'removes 2 blocks')
+        self.assertContains(response, '1 queue entry')
+
+    def test_block_delete_this_block_only_keeps_rest_of_series(self):
+        series, blocks = self._make_series()
+        self.client.force_login(self.prof_user)
+        self.client.post(reverse('block-delete', args=[blocks[1].pk]), {'apply_to': 'this'})
+        self.assertEqual(list(series.blocks.all()), [blocks[0], blocks[2]])
+
+    def test_block_delete_following_removes_later_blocks_and_empty_series(self):
+        series, blocks = self._make_series()
+        self.client.force_login(self.prof_user)
+        response = self.client.post(reverse('block-delete', args=[blocks[1].pk]),
+                                    {'apply_to': 'following'}, follow=True)
+        self.assertRedirects(response, self.prof.get_absolute_url())
+        self.assertContains(response, 'Deleted 2 blocks from this series.')
+        self.assertEqual(list(series.blocks.all()), [blocks[0]])
+
+        self.client.post(reverse('block-delete', args=[blocks[0].pk]), {'apply_to': 'following'})
+        self.assertFalse(BlockSeries.objects.filter(pk=series.pk).exists())
