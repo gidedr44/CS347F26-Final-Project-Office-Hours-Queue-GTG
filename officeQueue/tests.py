@@ -211,6 +211,80 @@ class ProfileAndPermissionTests(TestCase):
         response = self.client.get(reverse('index'))
         self.assertContains(response, 'Live queue')
 
+    def test_sidebar_swaps_student_browsing_links_for_my_office_hours_for_professors(self):
+        student_links = [reverse('professors'), reverse('courses')]
+        response = self.client.get(reverse('index'))  # anonymous visitors can still browse
+        for url in student_links:
+            self.assertContains(response, f'href="{url}"')
+        self.assertNotContains(response, reverse('my-blocks'))
+
+        self.client.force_login(self.student_user)
+        response = self.client.get(reverse('index'))
+        for url in student_links:
+            self.assertContains(response, f'href="{url}"')
+        self.assertNotContains(response, reverse('my-blocks'))
+
+        self.client.force_login(self.prof_user)
+        response = self.client.get(reverse('index'))
+        for url in student_links:
+            self.assertNotContains(response, f'href="{url}"')
+        self.assertContains(response, f'href="{reverse("my-blocks")}"')
+
+    def test_my_blocks_requires_a_professor(self):
+        url = reverse('my-blocks')
+        response = self.client.get(url)
+        self.assertRedirects(response, '/accounts/login/?next=' + url, fetch_redirect_response=False)
+        self.client.force_login(self.student_user)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_my_blocks_lists_only_own_upcoming_blocks_with_queue_counts(self):
+        self.client.force_login(self.prof_user)
+        response = self.client.get(reverse('my-blocks'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'officeQueue/my_blocks.html')
+        blocks = list(response.context['calendar_blocks'])
+        self.assertEqual(blocks, [self.block])  # not the past block or the other professor's
+        self.assertEqual(blocks[0].active_count, 1)  # the completed entry isn't counted
+
+    def test_my_blocks_filters_by_course(self):
+        course = Course.objects.create(course_name='Algorithms', course_number='CS 327', section='001',
+                                       professor=self.prof)
+        course_block = CalendarBlock.objects.create(
+            schedule=self.block.schedule, course=course, block_date=self.block.block_date,
+            start_time=datetime.time(14), end_time=datetime.time(15))
+        self.client.force_login(self.prof_user)
+        url = reverse('my-blocks')
+
+        response = self.client.get(url)
+        self.assertContains(response, 'CS 327-001: Algorithms')  # the professor's courses are options
+        self.assertEqual(list(response.context['calendar_blocks']), [self.block, course_block])
+
+        response = self.client.get(url, {'course': course.pk})
+        self.assertEqual(list(response.context['calendar_blocks']), [course_block])
+        self.assertContains(response, 'Clear')
+
+        response = self.client.get(url, {'course': 'none'})
+        self.assertEqual(list(response.context['calendar_blocks']), [self.block])
+
+        # Another professor's course isn't a valid choice, so nothing is filtered out.
+        other_course = Course.objects.create(course_name='Other', course_number='CS 101', section='001',
+                                             professor=UserAccounts.objects.get(name='Grace Hopper'))
+        response = self.client.get(url, {'course': other_course.pk})
+        self.assertIn('course', response.context['filter_form'].errors)
+        self.assertEqual(len(response.context['calendar_blocks']), 2)
+
+    def test_my_blocks_pagination_keeps_course_filter(self):
+        course = Course.objects.create(course_name='Algorithms', course_number='CS 327', section='001',
+                                       professor=self.prof)
+        CalendarBlock.objects.bulk_create(CalendarBlock(
+            schedule=self.block.schedule, course=course, block_date=self.block.block_date,
+            start_time=datetime.time(10), end_time=datetime.time(11)) for _ in range(21))
+        self.client.force_login(self.prof_user)
+        response = self.client.get(reverse('my-blocks'), {'course': course.pk})
+        self.assertContains(response, f'href="?course={course.pk}&amp;page=2"')
+        response = self.client.get(reverse('my-blocks'), {'course': course.pk, 'page': 2})
+        self.assertEqual(len(response.context['calendar_blocks']), 1)
+
 
 class FormTests(TestCase):
     """Join queue, update queue status, and calendar block create/update/delete."""

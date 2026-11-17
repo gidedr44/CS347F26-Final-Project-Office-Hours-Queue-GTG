@@ -240,6 +240,32 @@ class CalendarBlockForm(BaseCalendarBlockForm):
         return block
 
 
+class BlockCourseFilterForm(BootstrapFormMixin, forms.Form):
+    """Narrow a professor's list of blocks to one of their courses."""
+    NO_COURSE = 'none'
+
+    course = forms.ChoiceField(label=_('Course'), required=False)
+
+    def __init__(self, *args, professor, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['course'].choices = [
+            ('', _('All courses')),
+            (self.NO_COURSE, _('No specific course')),
+            *[(str(course.pk), str(course)) for course in Course.objects.filter(professor=professor)],
+        ]
+
+    def filter(self, blocks):
+        """Apply the chosen course to a block queryset; an invalid choice leaves it unfiltered."""
+        if not self.is_valid():
+            return blocks
+        course = self.cleaned_data['course']
+        if course == self.NO_COURSE:
+            return blocks.filter(course__isnull=True)
+        if course:
+            return blocks.filter(course_id=course)
+        return blocks
+
+
 class CalendarBlockDeleteForm(BootstrapFormMixin, forms.Form):
     """Confirm deleting a block, and for a block in a series, whether to delete the later ones too."""
 

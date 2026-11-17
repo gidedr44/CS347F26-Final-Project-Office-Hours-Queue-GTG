@@ -2,9 +2,9 @@ import datetime
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
-from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
+from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin, UserPassesTestMixin
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Count, Max, Q
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.utils.translation import gettext as _, ngettext
 from django.views import generic
 
-from .forms import (FOLLOWING_BLOCKS, CalendarBlockDeleteForm, CalendarBlockForm, JoinQueueForm,
+from .forms import (FOLLOWING_BLOCKS, BlockCourseFilterForm, CalendarBlockDeleteForm, CalendarBlockForm, JoinQueueForm,
                     OfficeHourScheduleForm, QueueEntryStatusForm, WeeklyCalendarBlockForm)
 from .models import UserAccounts, Department, Course, OfficeHourSchedule, CalendarBlock, OfficeHourQueue
 
@@ -130,6 +130,37 @@ class ProfessorQueueView(PermissionRequiredMixin, generic.ListView):
                         status__in=[OfficeHourQueue.Status.WAITING, OfficeHourQueue.Status.IN_PROGRESS])
                 .select_related('block__course', 'student')
                 .order_by('block__block_date', 'block__start_time', 'queue_position'))
+
+
+class MyBlocksView(LoginRequiredMixin, UserPassesTestMixin, generic.ListView):
+    """A professor's own upcoming calendar blocks, optionally filtered to one course."""
+    model = CalendarBlock
+    context_object_name = 'calendar_blocks'
+    template_name = 'officeQueue/my_blocks.html'
+    paginate_by = 20
+
+    def test_func(self):
+        profile = _profile_for(self.request.user)
+        return profile is not None and profile.is_professor
+
+    def get_queryset(self):
+        profile = _profile_for(self.request.user)
+        # Bound to the query string so the filter applies as soon as a course is chosen.
+        self.filter_form = BlockCourseFilterForm(self.request.GET or None, professor=profile)
+        active = Q(queue_entries__status__in=[OfficeHourQueue.Status.WAITING, OfficeHourQueue.Status.IN_PROGRESS])
+        blocks = (CalendarBlock.objects
+                  .filter(schedule__professor=profile, block_date__gte=timezone.localdate())
+                  .select_related('course', 'series')
+                  .annotate(active_count=Count('queue_entries', filter=active))
+                  # Meta.ordering isn't applied to aggregate queries, so order explicitly.
+                  .order_by('block_date', 'start_time'))
+        return self.filter_form.filter(blocks)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['filter_form'] = self.filter_form
+        context['is_filtered'] = bool(self.request.GET.get('course'))
+        return context
 
 
 # --- Forms ---------------------------------------------------------------
