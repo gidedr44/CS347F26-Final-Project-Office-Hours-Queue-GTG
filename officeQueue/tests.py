@@ -148,6 +148,20 @@ class ProfileAndPermissionTests(TestCase):
         self.assertEqual(user.profile.email, 'newbie@jmu.edu')
         self.assertEqual(self.prof.name, 'Ada Lovelace')
 
+    def test_admin_add_user_then_edit_profile(self):
+        admin = get_user_model().objects.create_superuser('admin', 'admin@jmu.edu', 'pw')
+        self.client.force_login(admin)
+        response = self.client.post('/admin/auth/user/add/', {
+            'username': 'newprof', 'usable_password': 'true',
+            'password1': 'Xk9!longpassword', 'password2': 'Xk9!longpassword'})
+        user = get_user_model().objects.get(username='newprof')
+        self.assertRedirects(response, f'/admin/auth/user/{user.pk}/change/')
+        self.assertEqual(UserAccounts.objects.filter(user=user).count(), 1)
+
+        # The change page shows the signal-created profile for editing.
+        response = self.client.get(f'/admin/auth/user/{user.pk}/change/')
+        self.assertContains(response, 'name="profile-0-role"')
+
     def test_my_reservations_requires_login(self):
         response = self.client.get(reverse('my-reservations'))
         self.assertRedirects(response, '/accounts/login/?next=' + reverse('my-reservations'),
@@ -211,7 +225,7 @@ class FormTests(TestCase):
         cls.prof.role = UserAccounts.Role.PROFESSOR
         cls.prof.save()
         for codename in ('can_manage_queue', 'add_calendarblock', 'change_calendarblock',
-                         'delete_calendarblock'):
+                         'delete_calendarblock', 'add_officehourschedule'):
             cls.prof_user.user_permissions.add(Permission.objects.get(codename=codename))
 
         cls.other_prof_user = User.objects.create_user('grace', 'grace@jmu.edu', 'pw')
@@ -326,6 +340,66 @@ class FormTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFormError(response.context['form'], 'status',
                              'Select a valid choice. Z is not one of the available choices.')
+
+    # --- Schedule create -------------------------------------------------
+
+    def _schedule_data(self, **overrides):
+        data = {
+            'schedule_name': 'Spring 2027',
+            'start_date': self.today.isoformat(),
+            'end_date': (self.today + datetime.timedelta(days=100)).isoformat(),
+        }
+        data.update(overrides)
+        return data
+
+    def test_schedule_create_requires_permission(self):
+        url = reverse('schedule-create')
+        response = self.client.get(url)
+        self.assertRedirects(response, '/accounts/login/?next=' + url, fetch_redirect_response=False)
+        self.client.force_login(self.student_user)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.other_prof_user)  # lacks add_officehourschedule
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_schedule_create_saves_for_logged_in_professor(self):
+        self.client.force_login(self.prof_user)
+        response = self.client.get(reverse('schedule-create'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'officeQueue/officehourschedule_form.html')
+        self.assertContains(response, 'csrfmiddlewaretoken')
+
+        response = self.client.post(reverse('schedule-create'), self._schedule_data())
+        schedule = OfficeHourSchedule.objects.get(schedule_name='Spring 2027')
+        self.assertEqual(schedule.professor, self.prof)
+        self.assertRedirects(response, f"{reverse('block-create')}?schedule={schedule.pk}")
+
+        # The block form then has the new schedule preselected.
+        response = self.client.get(response.url)
+        self.assertEqual(response.context['form'].initial['schedule'], str(schedule.pk))
+
+    def test_schedule_form_validation_errors(self):
+        self.client.force_login(self.prof_user)
+        yesterday = (self.today - datetime.timedelta(days=1)).isoformat()
+        cases = {
+            'end_date': [
+                ({'start_date': self.tomorrow.isoformat(), 'end_date': self.today.isoformat()},
+                 'End date must be on or after the start date.'),
+                ({'start_date': yesterday, 'end_date': yesterday},
+                 'Invalid date - the schedule cannot end in the past.'),
+            ],
+        }
+        for field, field_cases in cases.items():
+            for overrides, message in field_cases:
+                response = self.client.post(reverse('schedule-create'), self._schedule_data(**overrides))
+                self.assertFormError(response.context['form'], field, message)
+        self.assertFalse(OfficeHourSchedule.objects.filter(schedule_name='Spring 2027').exists())
+
+    def test_block_form_links_to_schedule_create_when_no_schedules(self):
+        self.schedule.delete()
+        self.client.force_login(self.prof_user)
+        response = self.client.get(reverse('block-create'))
+        self.assertContains(response, "You don't have any office hours schedules yet.")
+        self.assertContains(response, reverse('schedule-create'))
 
     # --- Calendar block CRUD ---------------------------------------------
 

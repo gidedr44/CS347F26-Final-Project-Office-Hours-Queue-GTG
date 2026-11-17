@@ -60,6 +60,36 @@ class QueueEntryStatusForm(BootstrapFormMixin, forms.ModelForm):
         help_texts = {'status': _('Mark the student as in progress, completed, or cancelled.')}
 
 
+class OfficeHourScheduleForm(BootstrapFormMixin, forms.ModelForm):
+    """Create a named date range (e.g. a semester) that a professor's office hours belong to."""
+
+    class Meta:
+        model = OfficeHourSchedule
+        fields = ['schedule_name', 'start_date', 'end_date']
+        labels = {'schedule_name': _('Name')}
+        help_texts = {
+            'start_date': _('First day these office hours run.'),
+            'end_date': _('Last day these office hours run.'),
+        }
+        widgets = {
+            'start_date': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+            'end_date': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+        }
+
+    def clean_end_date(self):
+        data = self.cleaned_data['end_date']
+        if data < timezone.localdate():
+            raise ValidationError(_('Invalid date - the schedule cannot end in the past.'))
+        return data
+
+    def clean(self):
+        cleaned_data = super().clean()
+        start, end = cleaned_data.get('start_date'), cleaned_data.get('end_date')
+        if start and end and end < start:
+            self.add_error('end_date', _('End date must be on or after the start date.'))
+        return cleaned_data
+
+
 class CalendarBlockForm(BootstrapFormMixin, forms.ModelForm):
     """Create or edit a block of time on the logged-in professor's calendar."""
 

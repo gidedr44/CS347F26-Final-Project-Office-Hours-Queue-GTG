@@ -7,8 +7,15 @@
 
   {% if not form.fields.schedule.queryset.exists %}
     <div class="alert alert-warning" role="alert">
-      You don't have any office hours schedules yet. Ask an administrator to create one for you first.
+      You don't have any office hours schedules yet.
+      {% if perms.officeQueue.add_officehourschedule %}
+        <a href="{% url 'schedule-create' %}" class="alert-link">Create a schedule</a> first.
+      {% else %}
+        Ask an administrator to create one for you first.
+      {% endif %}
     </div>
+  {% elif perms.officeQueue.add_officehourschedule %}
+    <p><a href="{% url 'schedule-create' %}">Create a new schedule</a></p>
   {% endif %}
 
   <form action="" method="post" class="form-narrow">

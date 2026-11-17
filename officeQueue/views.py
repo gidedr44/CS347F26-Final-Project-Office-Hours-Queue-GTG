@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views import generic
 
-from .forms import CalendarBlockForm, JoinQueueForm, QueueEntryStatusForm
+from .forms import CalendarBlockForm, JoinQueueForm, OfficeHourScheduleForm, QueueEntryStatusForm
 from .models import UserAccounts, Department, Course, OfficeHourSchedule, CalendarBlock, OfficeHourQueue
 
 
@@ -174,6 +174,21 @@ def update_queue_entry(request, pk):
     return render(request, 'officeQueue/queue_entry_update.html', context)
 
 
+class OfficeHourScheduleCreate(PermissionRequiredMixin, generic.CreateView):
+    """A professor creates a schedule (e.g. a semester) to hold their office hours blocks."""
+    model = OfficeHourSchedule
+    form_class = OfficeHourScheduleForm
+    permission_required = 'officeQueue.add_officehourschedule'
+
+    def form_valid(self, form):
+        form.instance.professor = _profile_for(self.request.user)
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        # Go straight to adding office hours, with the new schedule preselected.
+        return f"{reverse('block-create')}?schedule={self.object.pk}"
+
+
 class OwnCalendarBlockMixin:
     """Limit block views to the logged-in professor's own blocks (others get a 404)."""
     model = CalendarBlock
@@ -197,6 +212,13 @@ class CalendarBlockFormMixin(OwnCalendarBlockMixin):
 class CalendarBlockCreate(PermissionRequiredMixin, CalendarBlockFormMixin, generic.CreateView):
     permission_required = 'officeQueue.add_calendarblock'
     initial = {'block_type': CalendarBlock.BlockType.OFFICE_HOURS}
+
+    def get_initial(self):
+        initial = super().get_initial()
+        # ?schedule=<pk> preselects a schedule; the form only offers the professor's own.
+        if 'schedule' in self.request.GET:
+            initial['schedule'] = self.request.GET['schedule']
+        return initial
 
 
 class CalendarBlockUpdate(PermissionRequiredMixin, CalendarBlockFormMixin, generic.UpdateView):
