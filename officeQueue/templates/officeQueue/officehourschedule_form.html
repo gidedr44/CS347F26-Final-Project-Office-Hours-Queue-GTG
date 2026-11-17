@@ -1,0 +1,15 @@
+{% extends "base_generic.html" %}
+
+{% block title %}New Schedule | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>New office hours schedule</h1>
+  <p>A schedule covers a date range, such as a semester. You'll add individual office hours to it next.</p>
+
+  <form action="" method="post" class="form-narrow">
+    {% csrf_token %}
+    {% include "officeQueue/includes/form_fields.html" with form=form %}
+    <button type="submit" class="btn btn-primary">Create schedule</button>
+    <a href="{% url 'index' %}" class="btn btn-link">Cancel</a>
+  </form>
+{% endblock %}

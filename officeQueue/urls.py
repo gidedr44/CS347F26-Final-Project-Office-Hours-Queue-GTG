@@ -18,6 +18,7 @@ urlpatterns = [
     path('my-queue/', views.ProfessorQueueView.as_view(), name='my-queue'),
     path('my-queue/<int:pk>/update/', views.update_queue_entry, name='queue-entry-update'),
     path('block/<int:pk>/join/', views.join_queue, name='join-queue'),
+    path('schedule/create/', views.OfficeHourScheduleCreate.as_view(), name='schedule-create'),
     path('block/create/', views.CalendarBlockCreate.as_view(), name='block-create'),
     path('block/<int:pk>/update/', views.CalendarBlockUpdate.as_view(), name='block-update'),
     path('block/<int:pk>/delete/', views.CalendarBlockDelete.as_view(), name='block-delete'),

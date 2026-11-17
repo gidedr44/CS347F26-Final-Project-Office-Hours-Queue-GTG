@@ -15,6 +15,12 @@ class UserAccountsInline(admin.StackedInline):
 class UserAdmin(BaseUserAdmin):
     inlines = [UserAccountsInline]
 
+    def get_inlines(self, request, obj):
+        # The post_save signal creates the profile when the user is added, so an inline on
+        # the add page would insert a duplicate. Django sends you to the change page after
+        # adding a user, and the profile can be filled in there.
+        return self.inlines if obj else []
+
 
 User = get_user_model()
 admin.site.unregister(User)
