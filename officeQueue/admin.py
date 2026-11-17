@@ -2,7 +2,8 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import UserAccounts, Department, Course, OfficeHourSchedule, CalendarBlock, OfficeHourQueue
+from .models import (UserAccounts, Department, Course, OfficeHourSchedule, BlockSeries, CalendarBlock,
+                     OfficeHourQueue)
 
 
 class UserAccountsInline(admin.StackedInline):
@@ -30,5 +31,6 @@ admin.site.register(UserAccounts)
 admin.site.register(Department)
 admin.site.register(Course)
 admin.site.register(OfficeHourSchedule)
+admin.site.register(BlockSeries)
 admin.site.register(CalendarBlock)
 admin.site.register(OfficeHourQueue)

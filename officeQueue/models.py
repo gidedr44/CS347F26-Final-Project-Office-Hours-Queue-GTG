@@ -112,6 +112,30 @@ class OfficeHourSchedule(models.Model):
         return f'{self.schedule_name} ({self.professor})'
 
 
+WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+
+class BlockSeries(models.Model):
+    """Calendar blocks added together that repeat weekly on the same days and times."""
+    schedule = models.ForeignKey(OfficeHourSchedule, on_delete=models.CASCADE, related_name='block_series')
+    days_of_week = models.CharField(
+        max_length=13, help_text="Comma-separated weekday numbers, where 0 is Monday, e.g. 0,2")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name_plural = 'block series'
+
+    def __str__(self):
+        return f'{self.schedule.schedule_name}: weekly on {self.get_days_display()}'
+
+    @property
+    def weekdays(self):
+        return [int(day) for day in self.days_of_week.split(',') if day]
+
+    def get_days_display(self):
+        return ', '.join(WEEKDAY_NAMES[day] for day in self.weekdays)
+
+
 class CalendarBlock(models.Model):
     """A single block of time on a professor's calendar."""
 
@@ -121,6 +145,9 @@ class CalendarBlock(models.Model):
         UNAVAILABLE = 'U', 'Unavailable'
 
     schedule = models.ForeignKey(OfficeHourSchedule, on_delete=models.CASCADE, related_name='blocks')
+    # Set when the block was added as part of a weekly series; blank for one-off blocks.
+    series = models.ForeignKey(
+        BlockSeries, on_delete=models.CASCADE, null=True, blank=True, related_name='blocks')
     course = models.ForeignKey(
         Course, on_delete=models.SET_NULL, null=True, blank=True, related_name='blocks')
     block_date = models.DateField()
@@ -141,6 +168,12 @@ class CalendarBlock(models.Model):
     @property
     def professor(self):
         return self.schedule.professor
+
+    def following_in_series(self):
+        """This block plus every later block in its series (just this block if it has no series)."""
+        if self.series_id is None:
+            return CalendarBlock.objects.filter(pk=self.pk)
+        return self.series.blocks.filter(block_date__gte=self.block_date)
 
 
 class OfficeHourQueue(models.Model):

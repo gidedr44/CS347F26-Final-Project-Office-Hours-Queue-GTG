@@ -1,9 +1,13 @@
+import datetime
+
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from .models import CalendarBlock, Course, OfficeHourQueue, OfficeHourSchedule, UserAccounts
+from .models import (WEEKDAY_NAMES, BlockSeries, CalendarBlock, Course, OfficeHourQueue,
+                     OfficeHourSchedule, UserAccounts)
 
 
 class BootstrapFormMixin:
@@ -13,7 +17,12 @@ class BootstrapFormMixin:
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
             widget = field.widget
-            css = 'form-select' if isinstance(widget, forms.Select) else 'form-control'
+            if isinstance(widget, forms.RadioSelect):  # also covers CheckboxSelectMultiple
+                css = 'form-check-input'
+            elif isinstance(widget, forms.Select):
+                css = 'form-select'
+            else:
+                css = 'form-control'
             widget.attrs['class'] = f"{widget.attrs.get('class', '')} {css}".strip()
 
 
@@ -90,12 +99,12 @@ class OfficeHourScheduleForm(BootstrapFormMixin, forms.ModelForm):
         return cleaned_data
 
 
-class CalendarBlockForm(BootstrapFormMixin, forms.ModelForm):
-    """Create or edit a block of time on the logged-in professor's calendar."""
+class BaseCalendarBlockForm(BootstrapFormMixin, forms.ModelForm):
+    """Fields and checks shared by the one-off and weekly calendar block forms."""
 
     class Meta:
         model = CalendarBlock
-        fields = ['schedule', 'course', 'block_type', 'block_date', 'start_time', 'end_time', 'description']
+        fields = ['schedule', 'course', 'block_type', 'start_time', 'end_time', 'description']
         labels = {
             'block_type': _('Type'),
             'block_date': _('Date'),
@@ -118,6 +127,88 @@ class CalendarBlockForm(BootstrapFormMixin, forms.ModelForm):
         self.fields['schedule'].queryset = OfficeHourSchedule.objects.filter(professor=professor)
         self.fields['course'].queryset = Course.objects.filter(professor=professor)
 
+    def clean(self):
+        cleaned_data = super().clean()
+        start, end = cleaned_data.get('start_time'), cleaned_data.get('end_time')
+        if start and end and end <= start:
+            self.add_error('end_time', _('End time must be after the start time.'))
+        return cleaned_data
+
+
+class WeeklyCalendarBlockForm(BaseCalendarBlockForm):
+    """Add a block on chosen weekdays, repeated across the rest of a schedule's date range."""
+
+    days_of_week = forms.TypedMultipleChoiceField(
+        label=_('Days of the week'),
+        choices=list(enumerate(WEEKDAY_NAMES)),
+        coerce=int,
+        widget=forms.CheckboxSelectMultiple,
+        help_text=_("A block is added on each of these days from the schedule's start date "
+                    "(or today, if later) through its end date."))
+
+    field_order = ['schedule', 'course', 'block_type', 'days_of_week', 'start_time', 'end_time', 'description']
+
+    def occurrence_dates(self):
+        """Every upcoming date in the schedule that falls on one of the chosen weekdays."""
+        schedule = self.cleaned_data['schedule']
+        weekdays = set(self.cleaned_data['days_of_week'])
+        day = max(schedule.start_date, timezone.localdate())
+        dates = []
+        while day <= schedule.end_date:
+            if day.weekday() in weekdays:
+                dates.append(day)
+            day += datetime.timedelta(days=1)
+        return dates
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get('schedule') and cleaned_data.get('days_of_week') and not self.occurrence_dates():
+            self.add_error('days_of_week', _(
+                'None of the selected days fall on an upcoming date in this schedule.'))
+        return cleaned_data
+
+    def save(self, commit=True):
+        """Create a series with one block per occurrence date, and return the list of new blocks."""
+        values = {name: self.cleaned_data[name] for name in self._meta.fields}
+        series = BlockSeries(
+            schedule=values['schedule'],
+            days_of_week=','.join(str(day) for day in sorted(set(self.cleaned_data['days_of_week']))))
+        blocks = [CalendarBlock(block_date=day, series=series, **values) for day in self.occurrence_dates()]
+        if commit:
+            with transaction.atomic():
+                series.save()
+                blocks = CalendarBlock.objects.bulk_create(blocks)
+        return blocks
+
+
+# How far an edit or delete of a block in a series reaches.
+THIS_BLOCK, FOLLOWING_BLOCKS = 'this', 'following'
+
+
+def series_scope_field(label):
+    return forms.ChoiceField(
+        label=label, initial=THIS_BLOCK, widget=forms.RadioSelect,
+        choices=[(THIS_BLOCK, _('Only this block')),
+                 (FOLLOWING_BLOCKS, _('This and all following blocks in the series'))])
+
+
+class CalendarBlockForm(BaseCalendarBlockForm):
+    """Edit a block of time, and optionally the later blocks in its weekly series."""
+
+    # Fields copied to the later blocks when editing "this and following".
+    SERIES_FIELDS = ['course', 'block_type', 'start_time', 'end_time', 'description']
+
+    apply_to = series_scope_field(_('Apply changes to'))
+
+    class Meta(BaseCalendarBlockForm.Meta):
+        fields = ['schedule', 'course', 'block_type', 'block_date', 'start_time', 'end_time', 'description']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.updated_count = 0
+        if not self.instance.series_id:
+            del self.fields['apply_to']
+
     def clean_block_date(self):
         data = self.cleaned_data['block_date']
         # Only check new or changed dates, so an old block can still be edited.
@@ -127,13 +218,60 @@ class CalendarBlockForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
-        start, end = cleaned_data.get('start_time'), cleaned_data.get('end_time')
-        if start and end and end <= start:
-            self.add_error('end_time', _('End time must be after the start time.'))
-
         schedule, date = cleaned_data.get('schedule'), cleaned_data.get('block_date')
         if schedule and date and not (schedule.start_date <= date <= schedule.end_date):
             self.add_error('block_date', _(
                 'Date must fall within the schedule (%(start)s to %(end)s).') % {
                     'start': schedule.start_date, 'end': schedule.end_date})
+
+        # Each block in a series has its own date, so a new date or schedule can't be copied to the rest.
+        moved = {'block_date', 'schedule'} & set(self.changed_data)
+        if cleaned_data.get('apply_to') == FOLLOWING_BLOCKS and moved:
+            self.add_error('apply_to', _(
+                'To change the date or schedule, choose "Only this block".'))
         return cleaned_data
+
+    def save(self, commit=True):
+        block = super().save(commit)
+        self.updated_count = 1
+        if commit and self.cleaned_data.get('apply_to') == FOLLOWING_BLOCKS:
+            values = {name: self.cleaned_data[name] for name in self.SERIES_FIELDS}
+            self.updated_count = block.following_in_series().update(**values)
+        return block
+
+
+class BlockCourseFilterForm(BootstrapFormMixin, forms.Form):
+    """Narrow a professor's list of blocks to one of their courses."""
+    NO_COURSE = 'none'
+
+    course = forms.ChoiceField(label=_('Course'), required=False)
+
+    def __init__(self, *args, professor, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['course'].choices = [
+            ('', _('All courses')),
+            (self.NO_COURSE, _('No specific course')),
+            *[(str(course.pk), str(course)) for course in Course.objects.filter(professor=professor)],
+        ]
+
+    def filter(self, blocks):
+        """Apply the chosen course to a block queryset; an invalid choice leaves it unfiltered."""
+        if not self.is_valid():
+            return blocks
+        course = self.cleaned_data['course']
+        if course == self.NO_COURSE:
+            return blocks.filter(course__isnull=True)
+        if course:
+            return blocks.filter(course_id=course)
+        return blocks
+
+
+class CalendarBlockDeleteForm(BootstrapFormMixin, forms.Form):
+    """Confirm deleting a block, and for a block in a series, whether to delete the later ones too."""
+
+    apply_to = series_scope_field(_('Delete'))
+
+    def __init__(self, *args, calendar_block, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not calendar_block.series_id:
+            del self.fields['apply_to']
