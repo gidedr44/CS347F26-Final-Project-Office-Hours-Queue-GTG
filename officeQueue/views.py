@@ -1,15 +1,19 @@
 import datetime
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
-from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
-from django.db.models import Max
+from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin, UserPassesTestMixin
+from django.db import transaction
+from django.db.models import Count, Max, Q
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _, ngettext
 from django.views import generic
 
-from .forms import CalendarBlockForm, JoinQueueForm, QueueEntryStatusForm
+from .forms import (FOLLOWING_BLOCKS, BlockCourseFilterForm, CalendarBlockDeleteForm, CalendarBlockForm, JoinQueueForm,
+                    OfficeHourScheduleForm, QueueEntryStatusForm, WeeklyCalendarBlockForm)
 from .models import UserAccounts, Department, Course, OfficeHourSchedule, CalendarBlock, OfficeHourQueue
 
 
@@ -83,7 +87,7 @@ class CalendarBlockDetailView(generic.DetailView):
     template_name = 'officeQueue/block_detail.html'
 
     def get_queryset(self):
-        return CalendarBlock.objects.select_related('schedule__professor', 'course')
+        return CalendarBlock.objects.select_related('schedule__professor', 'course', 'series')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -136,6 +140,37 @@ class ProfessorQueueView(PermissionRequiredMixin, generic.ListView):
                 .order_by('block__block_date', 'block__start_time', 'queue_position'))
 
 
+class MyBlocksView(LoginRequiredMixin, UserPassesTestMixin, generic.ListView):
+    """A professor's own upcoming calendar blocks, optionally filtered to one course."""
+    model = CalendarBlock
+    context_object_name = 'calendar_blocks'
+    template_name = 'officeQueue/my_blocks.html'
+    paginate_by = 20
+
+    def test_func(self):
+        profile = _profile_for(self.request.user)
+        return profile is not None and profile.is_professor
+
+    def get_queryset(self):
+        profile = _profile_for(self.request.user)
+        # Bound to the query string so the filter applies as soon as a course is chosen.
+        self.filter_form = BlockCourseFilterForm(self.request.GET or None, professor=profile)
+        active = Q(queue_entries__status__in=[OfficeHourQueue.Status.WAITING, OfficeHourQueue.Status.IN_PROGRESS])
+        blocks = (CalendarBlock.objects
+                  .filter(schedule__professor=profile, block_date__gte=timezone.localdate())
+                  .select_related('course', 'series')
+                  .annotate(active_count=Count('queue_entries', filter=active))
+                  # Meta.ordering isn't applied to aggregate queries, so order explicitly.
+                  .order_by('block_date', 'start_time'))
+        return self.filter_form.filter(blocks)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['filter_form'] = self.filter_form
+        context['is_filtered'] = bool(self.request.GET.get('course'))
+        return context
+
+
 # --- Forms ---------------------------------------------------------------
 
 @login_required
@@ -182,6 +217,21 @@ def update_queue_entry(request, pk):
     return render(request, 'officeQueue/queue_entry_update.html', context)
 
 
+class OfficeHourScheduleCreate(PermissionRequiredMixin, generic.CreateView):
+    """A professor creates a schedule (e.g. a semester) to hold their office hours blocks."""
+    model = OfficeHourSchedule
+    form_class = OfficeHourScheduleForm
+    permission_required = 'officeQueue.add_officehourschedule'
+
+    def form_valid(self, form):
+        form.instance.professor = _profile_for(self.request.user)
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        # Go straight to adding office hours, with the new schedule preselected.
+        return f"{reverse('block-create')}?schedule={self.object.pk}"
+
+
 class OwnCalendarBlockMixin:
     """Limit block views to the logged-in professor's own blocks (others get a 404)."""
     model = CalendarBlock
@@ -192,9 +242,8 @@ class OwnCalendarBlockMixin:
         return CalendarBlock.objects.filter(schedule__professor=_profile_for(self.request.user))
 
 
-class CalendarBlockFormMixin(OwnCalendarBlockMixin):
-    """Shared setup for the create and update views."""
-    form_class = CalendarBlockForm
+class ProfessorFormKwargsMixin:
+    """Pass the logged-in professor to the form so it only offers their schedules and courses."""
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -202,17 +251,78 @@ class CalendarBlockFormMixin(OwnCalendarBlockMixin):
         return kwargs
 
 
-class CalendarBlockCreate(PermissionRequiredMixin, CalendarBlockFormMixin, generic.CreateView):
+class CalendarBlockCreate(PermissionRequiredMixin, ProfessorFormKwargsMixin, generic.FormView):
+    """Add a block on chosen weekdays, once per week across the schedule's date range."""
     permission_required = 'officeQueue.add_calendarblock'
+    form_class = WeeklyCalendarBlockForm
+    template_name = 'officeQueue/calendarblock_form.html'
     initial = {'block_type': CalendarBlock.BlockType.OFFICE_HOURS}
 
+    def get_initial(self):
+        initial = super().get_initial()
+        # ?schedule=<pk> preselects a schedule; the form only offers the professor's own.
+        if 'schedule' in self.request.GET:
+            initial['schedule'] = self.request.GET['schedule']
+        return initial
 
-class CalendarBlockUpdate(PermissionRequiredMixin, CalendarBlockFormMixin, generic.UpdateView):
+    def form_valid(self, form):
+        blocks = form.save()
+        messages.success(self.request, ngettext(
+            'Added %(count)d block to %(schedule)s.',
+            'Added %(count)d blocks to %(schedule)s.',
+            len(blocks)) % {'count': len(blocks), 'schedule': form.cleaned_data['schedule'].schedule_name})
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        # The professor's profile lists their upcoming office hours.
+        return _profile_for(self.request.user).get_absolute_url()
+
+
+class CalendarBlockUpdate(PermissionRequiredMixin, ProfessorFormKwargsMixin, OwnCalendarBlockMixin,
+                          generic.UpdateView):
     permission_required = 'officeQueue.change_calendarblock'
+    form_class = CalendarBlockForm
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        if form.updated_count > 1:
+            messages.success(self.request, _('Updated %(count)d blocks in this series.') % {
+                'count': form.updated_count})
+        return response
 
 
 class CalendarBlockDelete(PermissionRequiredMixin, OwnCalendarBlockMixin, generic.DeleteView):
     permission_required = 'officeQueue.delete_calendarblock'
+    form_class = CalendarBlockDeleteForm
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['calendar_block'] = self.object
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.object.series_id:
+            following = self.object.following_in_series()
+            context['following_count'] = following.count()
+            context['following_entry_count'] = OfficeHourQueue.objects.filter(block__in=following).count()
+        return context
+
+    def form_valid(self, form):
+        series = self.object.series
+        if form.cleaned_data.get('apply_to') == FOLLOWING_BLOCKS:
+            blocks = self.object.following_in_series()
+        else:
+            blocks = CalendarBlock.objects.filter(pk=self.object.pk)
+        count = blocks.count()
+        with transaction.atomic():
+            blocks.delete()
+            # Don't leave behind a series with no blocks in it.
+            if series is not None and not series.blocks.exists():
+                series.delete()
+        if count > 1:
+            messages.success(self.request, _('Deleted %(count)d blocks from this series.') % {'count': count})
+        return HttpResponseRedirect(self.get_success_url())
 
     def get_success_url(self):
         return _profile_for(self.request.user).get_absolute_url()

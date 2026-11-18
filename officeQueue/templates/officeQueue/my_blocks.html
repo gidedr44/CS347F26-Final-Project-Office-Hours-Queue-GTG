@@ -1,0 +1,60 @@
+{% extends "base_generic.html" %}
+
+{% block title %}My Office Hours | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>My office hours</h1>
+
+  <form method="get" class="row g-2 align-items-end mb-4">
+    <div class="col-auto">
+      <label class="form-label" for="{{ filter_form.course.auto_id }}">{{ filter_form.course.label }}</label>
+      {{ filter_form.course }}
+    </div>
+    <div class="col-auto">
+      <button type="submit" class="btn btn-primary">Filter</button>
+      {% if is_filtered %}<a href="{% url 'my-blocks' %}" class="btn btn-link">Clear</a>{% endif %}
+    </div>
+    {% if filter_form.course.errors %}
+      <div class="invalid-feedback d-block">
+        {% for error in filter_form.course.errors %}<p class="mb-0">{{ error }}</p>{% endfor %}
+      </div>
+    {% endif %}
+  </form>
+
+  {% if calendar_blocks %}
+    <p>{{ page_obj.paginator.count }} upcoming block{{ page_obj.paginator.count|pluralize }}.</p>
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Time</th>
+            <th scope="col">Type</th>
+            <th scope="col">Course</th>
+            <th scope="col">Repeats</th>
+            <th scope="col">In queue</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for calendar_block in calendar_blocks %}
+            <tr>
+              <td><a href="{{ calendar_block.get_absolute_url }}">{{ calendar_block.block_date|date:"D, n/j/Y" }}</a></td>
+              <td>{{ calendar_block.start_time|time:"g:i A" }} – {{ calendar_block.end_time|time:"g:i A" }}</td>
+              <td>{{ calendar_block.get_block_type_display }}</td>
+              <td>{% if calendar_block.course %}{{ calendar_block.course.course_number }}-{{ calendar_block.course.section }}{% else %}<span class="text-muted">Any</span>{% endif %}</td>
+              <td>{% if calendar_block.series %}Weekly on {{ calendar_block.series.get_days_display }}{% else %}<span class="text-muted">Once</span>{% endif %}</td>
+              <td>{{ calendar_block.active_count }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif is_filtered %}
+    <p>No upcoming blocks for this course.</p>
+  {% else %}
+    <p>
+      You have no upcoming office hours.
+      {% if perms.officeQueue.add_calendarblock %}<a href="{% url 'block-create' %}">Add office hours</a>.{% endif %}
+    </p>
+  {% endif %}
+{% endblock %}
