@@ -331,3 +331,231 @@ def import_schedule(cleaned, professor, name=None):
         for block in cleaned['blocks']
     ])
     return schedule
+
+
+# --- Import preview: keep validated data in the session between steps -------
+
+def to_session(cleaned):
+    """Validated import data as plain JSON values, to keep in the session until it's confirmed."""
+    return {
+        'schedule': {**cleaned['schedule'],
+                     'start_date': cleaned['schedule']['start_date'].isoformat(),
+                     'end_date': cleaned['schedule']['end_date'].isoformat()},
+        'series': {str(key): days for key, days in cleaned['series'].items()},
+        'blocks': [{**block,
+                    'block_date': block['block_date'].isoformat(),
+                    'start_time': block['start_time'].isoformat(timespec='minutes'),
+                    'end_time': block['end_time'].isoformat(timespec='minutes'),
+                    'course': block['course'].pk if block['course'] else None}
+                   for block in cleaned['blocks']],
+    }
+
+
+def from_session(stored, professor):
+    """Undo to_session. Courses are looked up again among the professor's own courses."""
+    courses = Course.objects.filter(professor=professor).in_bulk()
+    blocks = []
+    for block in stored['blocks']:
+        course = None
+        if block['course'] is not None:
+            course = courses.get(block['course'])
+            if course is None:
+                raise ScheduleImportError([_('A course in this file was deleted. Upload the file again.')])
+        blocks.append({**block,
+                       'block_date': datetime.date.fromisoformat(block['block_date']),
+                       'start_time': datetime.time.fromisoformat(block['start_time']),
+                       'end_time': datetime.time.fromisoformat(block['end_time']),
+                       'course': course})
+    return {
+        'schedule': {**stored['schedule'],
+                     'start_date': datetime.date.fromisoformat(stored['schedule']['start_date']),
+                     'end_date': datetime.date.fromisoformat(stored['schedule']['end_date'])},
+        'series': {int(key): days for key, days in stored['series'].items()},
+        'blocks': blocks,
+    }
+
+
+def summarize(cleaned):
+    """Counts and highlights of validated import data, for the preview page."""
+    blocks = cleaned['blocks']
+    type_labels = dict(CalendarBlock.BlockType.choices)
+    by_type = {}
+    for block in blocks:
+        label = type_labels[block['block_type']]
+        by_type[label] = by_type.get(label, 0) + 1
+    used_series = sorted({block['series'] for block in blocks if block['series'] is not None})
+    courses = sorted({str(block['course']) for block in blocks if block['course']})
+    dates = [block['block_date'] for block in blocks]
+    return {
+        'block_count': len(blocks),
+        'by_type': sorted(by_type.items()),
+        'series': [', '.join(WEEKDAY_NAMES[day] for day in cleaned['series'][key]) for key in used_series],
+        'courses': courses,
+        'first_date': min(dates) if dates else None,
+        'last_date': max(dates) if dates else None,
+        'one_off_count': sum(1 for block in blocks if block['series'] is None),
+    }
+
+
+# --- Example file for the help page -------------------------------------------
+
+def example_schedule(today):
+    """A small schedule file that imports cleanly for any professor (it uses no courses).
+
+    It starts on the Monday of the current week and runs for eight weeks.
+    """
+    monday = today - datetime.timedelta(days=today.weekday())
+    end = monday + datetime.timedelta(weeks=8, days=-1)
+    blocks = []
+    for week in range(8):
+        for offset in (0, 2):  # Monday and Wednesday
+            day = monday + datetime.timedelta(weeks=week, days=offset)
+            blocks.append({'date': day.isoformat(), 'start_time': '10:00', 'end_time': '11:00',
+                           'type': 'Office Hours', 'course': None,
+                           'description': 'ENGEO 2125. Bring your laptop and the question you are stuck on.',
+                           'series': 1})
+    friday = monday + datetime.timedelta(days=4)
+    blocks.append({'date': friday.isoformat(), 'start_time': '13:00', 'end_time': '14:00',
+                   'type': 'Office Hours', 'course': None,
+                   'description': 'Extra hours before the first exam', 'series': None})
+    blocks.append({'date': (friday + datetime.timedelta(weeks=1)).isoformat(),
+                   'start_time': '14:00', 'end_time': '15:00', 'type': 'Unavailable', 'course': None,
+                   'description': 'Faculty meeting', 'series': None})
+    blocks.sort(key=lambda block: (block['date'], block['start_time']))
+    return {
+        'format': FORMAT_NAME,
+        'version': FORMAT_VERSION,
+        'schedule': {'name': 'Example Office Hours', 'start_date': monday.isoformat(),
+                     'end_date': end.isoformat(), 'calendar_source': 'Example file'},
+        'series': [{'id': 1, 'days_of_week': ['Monday', 'Wednesday']}],
+        'blocks': blocks,
+    }
+
+
+# --- Import from Google Calendar (or any .ics file) ---------------------------
+#
+# Google Calendar: Settings > Import & export > Export gives a .zip with one .ics per calendar.
+# Apple Calendar and Outlook can save .ics files too. A calendar usually holds much more than
+# office hours, so the professor picks a date range, can keep only events whose title contains a
+# word (such as "office hours"), and chooses what type of block the events become.
+
+MAX_ICS_DAYS = 366
+
+
+def _local(value):
+    """An iCalendar date-time as a naive local datetime (in settings.TIME_ZONE)."""
+    if timezone.is_aware(value):
+        return timezone.localtime(value).replace(tzinfo=None)
+    return value  # "floating" times are already local
+
+
+def ics_to_import_data(uploaded_file, professor, *, name, start_date, end_date,
+                       keyword='', block_type=CalendarBlock.BlockType.OFFICE_HOURS, course=None):
+    """Read an .ics file into the same validated structure as validate_schedule_data.
+
+    Repeating events are expanded into one block per occurrence between start_date and end_date,
+    and all occurrences of one repeating event share a weekly series. Returns (data, notes), where
+    notes explain any events that were left out. Raises ScheduleImportError if nothing usable is found.
+    """
+    import icalendar
+    import recurring_ical_events
+
+    if uploaded_file.size > MAX_IMPORT_BYTES * 5:
+        raise ScheduleImportError([_('The file is too large (the limit is 5 MB). '
+                                     'Export only the calendar that has your office hours.')])
+    raw = uploaded_file.read()
+    try:
+        calendar = icalendar.Calendar.from_ical(raw)
+    except (ValueError, IndexError, KeyError) as e:
+        raise ScheduleImportError([_("This isn't a calendar (.ics) file, or it's damaged (%(error)s).") % {
+            'error': e}])
+    if calendar.name != 'VCALENDAR':
+        raise ScheduleImportError([_("This isn't a calendar (.ics) file.")])
+
+    try:
+        occurrences = recurring_ical_events.of(calendar).between(
+            start_date, end_date + datetime.timedelta(days=1))
+    except Exception as e:  # malformed repeat rules come in many shapes
+        raise ScheduleImportError([_("Couldn't read the repeating events in this file (%(error)s).") % {
+            'error': e}])
+
+    keyword = keyword.strip().lower()
+    skipped = {'all_day': 0, 'keyword': 0, 'multi_day': 0, 'cancelled': 0, 'no_end': 0}
+    blocks, uid_weekdays = [], {}
+    for event in occurrences:
+        if event.name != 'VEVENT':
+            continue
+        if str(event.get('STATUS', '')).upper() == 'CANCELLED':
+            skipped['cancelled'] += 1
+            continue
+        title = str(event.get('SUMMARY', '')).strip()
+        location = str(event.get('LOCATION', '')).strip()
+        if keyword and keyword not in title.lower():
+            skipped['keyword'] += 1
+            continue
+        start = event.get('DTSTART').dt
+        if not isinstance(start, datetime.datetime):
+            skipped['all_day'] += 1  # all-day events have dates, not times
+            continue
+        if 'DTEND' in event:
+            end = event['DTEND'].dt
+        elif 'DURATION' in event:
+            end = start + event['DURATION'].dt
+        else:
+            skipped['no_end'] += 1
+            continue
+        start, end = _local(start), _local(end)
+        if end.date() != start.date() or end <= start:
+            skipped['multi_day'] += 1
+            continue
+        if not (start_date <= start.date() <= end_date):
+            continue
+
+        uid = str(event.get('UID', '')) or f'{title}-{start.time()}'
+        uid_weekdays.setdefault(uid, set()).add(start.weekday())
+        blocks.append({
+            'block_date': start.date(), 'start_time': start.time().replace(second=0, microsecond=0),
+            'end_time': end.time().replace(second=0, microsecond=0), 'block_type': block_type,
+            'course': course, 'description': ' · '.join(part for part in (title, location) if part),
+            'uid': uid,
+        })
+
+    if not blocks:
+        message = _('No timed events between %(start)s and %(end)s') % {'start': start_date, 'end': end_date}
+        if keyword:
+            message += _(' have "%(keyword)s" in their title') % {'keyword': keyword}
+        raise ScheduleImportError([message + '. ' + _('Try a wider date range or a different word.')])
+    if len(blocks) > MAX_BLOCKS:
+        raise ScheduleImportError([_('That would create %(count)d blocks; the limit is %(max)d. '
+                                     'Choose fewer dates or a word to filter by.') % {
+            'count': len(blocks), 'max': MAX_BLOCKS}])
+
+    # An event that happens more than once in the range becomes one weekly series.
+    uid_counts = {}
+    for block in blocks:
+        uid_counts[block['uid']] = uid_counts.get(block['uid'], 0) + 1
+    series_keys = {uid: number for number, uid in enumerate(
+        (uid for uid, count in uid_counts.items() if count > 1), start=1)}
+    for block in blocks:
+        block['series'] = series_keys.get(block.pop('uid'))
+    blocks.sort(key=lambda block: (block['block_date'], block['start_time']))
+
+    notes = []
+    labels = {
+        'keyword': _('%(n)d event(s) without "%(keyword)s" in the title'),
+        'all_day': _('%(n)d all-day event(s)'),
+        'multi_day': _('%(n)d event(s) that span more than one day'),
+        'cancelled': _('%(n)d cancelled event(s)'),
+        'no_end': _('%(n)d event(s) with no end time'),
+    }
+    for key, count in skipped.items():
+        if count:
+            notes.append(labels[key] % {'n': count, 'keyword': keyword})
+
+    data = {
+        'schedule': {'schedule_name': name, 'start_date': start_date, 'end_date': end_date,
+                     'calendar_source': _('Google Calendar (.ics)')},
+        'series': {number: sorted(uid_weekdays[uid]) for uid, number in series_keys.items()},
+        'blocks': blocks,
+    }
+    return data, notes

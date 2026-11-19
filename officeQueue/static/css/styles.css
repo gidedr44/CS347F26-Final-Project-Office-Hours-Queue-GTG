@@ -49,3 +49,17 @@
 .calendar-block-U { background: #f8d7da; border-color: #dc3545; }
 /* A block the logged-in student has reserved */
 .calendar-block-reserved { outline: 2px solid #198754; outline-offset: 1px; }
+/* "+" in a calendar day: add weekly office hours on that weekday */
+.calendar-add {
+    float: right;
+    margin: -0.25rem -0.25rem 0.25rem 0.25rem;
+    padding: 0 0.45rem;
+    border: 1px solid #0d6efd;
+    border-radius: 0.25rem;
+    line-height: 1.4;
+    text-decoration: none;
+}
+.calendar-add:hover,
+.calendar-add:focus { background: #0d6efd; color: #fff; }
+.calendar-block { clear: both; }
+.calendar-block .calendar-queue-count { font-weight: 600; }

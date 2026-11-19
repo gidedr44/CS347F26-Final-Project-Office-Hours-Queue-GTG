@@ -26,7 +26,11 @@
   </div>
 
   {% if not can_edit %}
-    <p>Showing office hours only. Click a block to see its details and join the queue. Your reservations are marked <span class="badge text-bg-success">Reserved</span>.</p>
+    <p>
+      Blue blocks are office hours: click one for details, or join its queue.
+      Grey blocks are classes and red blocks are times the professor is unavailable.
+      Your reservations are marked <span class="badge text-bg-success">Reserved</span>.
+    </p>
   {% endif %}
 
   {% include "officeQueue/includes/week_grid.html" with show_professor=False %}

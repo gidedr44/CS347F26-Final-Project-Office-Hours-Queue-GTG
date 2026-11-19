@@ -1,4 +1,5 @@
 import datetime
+import json
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
@@ -13,7 +14,8 @@ from django.utils.translation import gettext as _, ngettext
 from django.views import generic
 
 from .forms import (FOLLOWING_BLOCKS, BlockCourseFilterForm, CalendarBlockDeleteForm, CalendarBlockForm, JoinQueueForm,
-                    OfficeHourScheduleForm, QueueEntryStatusForm, ScheduleImportForm, WeeklyCalendarBlockForm)
+                    IcsImportForm, OfficeHourScheduleForm, QueueEntryStatusForm, ScheduleImportForm,
+                    WeeklyCalendarBlockForm)
 from . import schedule_io
 from .models import UserAccounts, Department, Course, OfficeHourSchedule, CalendarBlock, OfficeHourQueue
 
@@ -264,6 +266,9 @@ class CalendarBlockCreate(PermissionRequiredMixin, ProfessorFormKwargsMixin, gen
         # ?schedule=<pk> preselects a schedule; the form only offers the professor's own.
         if 'schedule' in self.request.GET:
             initial['schedule'] = self.request.GET['schedule']
+        # ?weekday=N (0 = Monday) ticks that day, e.g. from a day's + button on the calendar.
+        if self.request.GET.get('weekday', '') in [str(day) for day in range(7)]:
+            initial['days_of_week'] = [int(self.request.GET['weekday'])]
         return initial
 
     def form_valid(self, form):
@@ -409,7 +414,8 @@ def _week_context(week_start, blocks, first_day=None, last_day=None):
     for calendar_block in blocks:
         blocks_by_day[calendar_block.block_date].append(calendar_block)
     return {
-        'week_days': [{'date': day, 'blocks': blocks_by_day[day], 'is_today': day == today,
+        'today': today,
+        'week_days': [{'date': day, 'blocks': blocks_by_day[day], 'is_today': day == today, 'weekday': day.weekday(),
                        'in_range': (first_day is None or day >= first_day) and (last_day is None or day <= last_day)}
                       for day in days],
         'week_start': days[0],
@@ -421,6 +427,17 @@ def _week_context(week_start, blocks, first_day=None, last_day=None):
         'has_next': last_day is None or days[-1] < last_day,
         'week_block_count': len(blocks),
     }
+
+
+ACTIVE_QUEUE = Q(queue_entries__status__in=[OfficeHourQueue.Status.WAITING, OfficeHourQueue.Status.IN_PROGRESS])
+
+
+def _add_block_url(user, schedule=None):
+    """Start of the "Add office hours" link for a day's + button, or '' if the user can't add blocks."""
+    if not user.has_perm('officeQueue.add_calendarblock'):
+        return ''
+    url = reverse('block-create')
+    return f'{url}?schedule={schedule.pk}&' if schedule else f'{url}?'
 
 
 def _mark_reservations(blocks, profile):
@@ -436,8 +453,10 @@ def _mark_reservations(blocks, profile):
 class ScheduleCalendarView(LoginRequiredMixin, generic.DetailView):
     """One week of a schedule as a Sunday-to-Saturday grid. ?week=YYYY-MM-DD picks the week.
 
-    The owner (and admins) see every block and the edit/export buttons; everyone else sees
-    office hours only, read-only, with their own reservations highlighted.
+    The owner (and admins) see every block, its details and the edit/export buttons. Everyone else
+    sees it read-only, so they can tell when the professor is available: office hours and classes
+    in full, and unavailable times without their (possibly private) descriptions. Students' own
+    reservations are highlighted.
     """
     model = OfficeHourSchedule
     context_object_name = 'schedule'
@@ -459,13 +478,21 @@ class ScheduleCalendarView(LoginRequiredMixin, generic.DetailView):
                   .filter(block_date__range=(week_start, week_start + datetime.timedelta(days=6)))
                   .select_related('course', 'series')
                   .order_by('block_date', 'start_time'))
-        if not can_edit:
-            blocks = blocks.filter(block_type=CalendarBlock.BlockType.OFFICE_HOURS)
+        if can_edit:
+            # The owner sees how many students are waiting in each block.
+            blocks = blocks.annotate(active_count=Count('queue_entries', filter=ACTIVE_QUEUE))
         blocks = list(blocks)
-        _mark_reservations(blocks, _profile_for(self.request.user))
+        profile = _profile_for(self.request.user)
+        _mark_reservations(blocks, profile)
 
         context.update(_week_context(week_start, blocks, schedule.start_date, schedule.end_date))
         context['can_edit'] = can_edit
+        context['show_queue_counts'] = can_edit
+        # Viewers see that the professor is unavailable, but not why.
+        context['hide_private_details'] = not can_edit
+        context['add_block_url'] = _add_block_url(self.request.user, schedule) if can_edit else ''
+        # Students can join a queue right from the calendar.
+        context['show_join'] = profile is not None and profile.role == UserAccounts.Role.STUDENT
         return context
 
 
@@ -488,8 +515,12 @@ class MyCalendarView(LoginRequiredMixin, generic.TemplateView):
             blocks = list(CalendarBlock.objects
                           .filter(schedule__professor=profile, block_date__range=week)
                           .select_related('course', 'series', 'schedule')
+                          .annotate(active_count=Count('queue_entries', filter=ACTIVE_QUEUE))
                           .order_by('block_date', 'start_time'))
             context['has_schedules'] = profile.schedules.exists()
+            context['show_queue_counts'] = True
+            if context['has_schedules']:
+                context['add_block_url'] = _add_block_url(self.request.user)
         else:
             entries = (OfficeHourQueue.objects
                        .filter(student=profile, block__block_date__range=week)
@@ -542,13 +573,109 @@ class ScheduleImport(PermissionRequiredMixin, ProfessorRequiredMixin, ProfessorF
     template_name = 'officeQueue/schedule_import.html'
 
     def form_valid(self, form):
-        self.schedule = form.save()
-        count = self.schedule.blocks.count()
-        messages.success(self.request, ngettext(
-            'Imported "%(name)s" with %(count)d block.',
-            'Imported "%(name)s" with %(count)d blocks.',
-            count) % {'name': self.schedule.schedule_name, 'count': count})
+        # Step 1 of 2: keep the checked data until the professor confirms it on the preview page.
+        self.request.session[IMPORT_SESSION_KEY] = {
+            'data': schedule_io.to_session(form.import_data),
+            'name': form.cleaned_data.get('name', ''),
+            'filename': form.cleaned_data['file'].name,
+            'notes': [],
+        }
         return super().form_valid(form)
 
     def get_success_url(self):
-        return reverse('schedule-calendar', args=[self.schedule.pk])
+        return reverse('schedule-import-preview')
+
+
+class ScheduleImportICS(ScheduleImport):
+    """Upload a calendar (.ics) file, e.g. from Google Calendar; then the same preview as JSON."""
+    form_class = IcsImportForm
+    template_name = 'officeQueue/schedule_import_ics.html'
+
+    def form_valid(self, form):
+        self.request.session[IMPORT_SESSION_KEY] = {
+            'data': schedule_io.to_session(form.import_data),
+            'name': form.cleaned_data['name'].strip(),
+            'filename': form.cleaned_data['file'].name,
+            'notes': form.notes,
+        }
+        return HttpResponseRedirect(self.get_success_url())
+
+
+IMPORT_SESSION_KEY = 'schedule_import'
+
+
+class ScheduleImportPreview(PermissionRequiredMixin, ProfessorRequiredMixin, generic.TemplateView):
+    """Step 2 of 2: show what the uploaded file will create, then Import or Cancel."""
+    permission_required = 'officeQueue.add_officehourschedule'
+    template_name = 'officeQueue/schedule_import_preview.html'
+    MAX_ROWS = 15
+
+    def _pending(self):
+        stored = self.request.session.get(IMPORT_SESSION_KEY)
+        if not stored:
+            return None
+        try:
+            data = schedule_io.from_session(stored['data'], _profile_for(self.request.user))
+        except schedule_io.ScheduleImportError as e:
+            messages.error(self.request, e.errors[0])
+            self.request.session.pop(IMPORT_SESSION_KEY, None)
+            return None
+        return stored, data
+
+    def get(self, request, *args, **kwargs):
+        pending = self._pending()
+        if pending is None:
+            return HttpResponseRedirect(reverse('schedule-import'))
+        stored, data = pending
+        type_labels = dict(CalendarBlock.BlockType.choices)
+        context = self.get_context_data(
+            schedule=data['schedule'],
+            name=stored['name'] or data['schedule']['schedule_name'],
+            filename=stored['filename'],
+            notes=stored.get('notes', []),
+            summary=schedule_io.summarize(data),
+            rows=[{**block, 'type_label': type_labels[block['block_type']]}
+                  for block in data['blocks'][:self.MAX_ROWS]],
+            more_rows=max(0, len(data['blocks']) - self.MAX_ROWS),
+        )
+        return self.render_to_response(context)
+
+    def post(self, request, *args, **kwargs):
+        if 'cancel' in request.POST:
+            request.session.pop(IMPORT_SESSION_KEY, None)
+            messages.info(request, _('Import cancelled. Nothing was saved.'))
+            return HttpResponseRedirect(reverse('my-schedules'))
+        pending = self._pending()
+        if pending is None:
+            return HttpResponseRedirect(reverse('schedule-import'))
+        stored, data = pending
+        schedule = schedule_io.import_schedule(data, _profile_for(request.user), name=stored['name'])
+        request.session.pop(IMPORT_SESSION_KEY, None)
+        count = len(data['blocks'])
+        messages.success(request, ngettext(
+            'Imported "%(name)s" with %(count)d block.',
+            'Imported "%(name)s" with %(count)d blocks.',
+            count) % {'name': schedule.schedule_name, 'count': count})
+        return HttpResponseRedirect(reverse('schedule-calendar', args=[schedule.pk]))
+
+
+class ScheduleHelpView(LoginRequiredMixin, generic.TemplateView):
+    """How to export, import and share schedules, with the file format explained."""
+    template_name = 'officeQueue/schedule_help.html'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        example = schedule_io.example_schedule(timezone.localdate())
+        # A short excerpt for the page; the download has every block.
+        excerpt = {**example, 'blocks': example['blocks'][:2]}
+        context['example_json'] = json.dumps(excerpt, indent=2)
+        context['example_block_count'] = len(example['blocks'])
+        return context
+
+
+@login_required
+def schedule_example_json(request):
+    """Download an example schedule file that any professor can import as-is."""
+    response = JsonResponse(schedule_io.example_schedule(timezone.localdate()), json_dumps_params={'indent': 2})
+    response['Content-Disposition'] = 'attachment; filename="example-office-hours.json"'
+    return response

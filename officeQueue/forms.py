@@ -308,3 +308,62 @@ class ScheduleImportForm(BootstrapFormMixin, forms.Form):
     def save(self):
         return schedule_io.import_schedule(
             self.import_data, self.professor, name=self.cleaned_data.get('name'))
+
+
+class IcsImportForm(BootstrapFormMixin, forms.Form):
+    """Upload a calendar (.ics) file, e.g. exported from Google Calendar, to create a schedule."""
+    MAX_DAYS = schedule_io.MAX_ICS_DAYS
+
+    file = forms.FileField(
+        label=_('Calendar file'),
+        widget=forms.ClearableFileInput(attrs={'accept': '.ics,text/calendar'}),
+        help_text=_('An .ics file from Google Calendar, Apple Calendar or Outlook.'))
+    name = forms.CharField(
+        label=_('New schedule name'), max_length=200, initial=_('Imported from Google Calendar'))
+    start_date = forms.DateField(
+        label=_('From'), widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+        help_text=_('Only events on or after this date are imported.'))
+    end_date = forms.DateField(
+        label=_('To'), widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+        help_text=_('Only events on or before this date. This is also the new schedule\'s date range.'))
+    keyword = forms.CharField(
+        label=_('Only events whose title contains'), max_length=100, required=False,
+        help_text=_('Optional, e.g. "office hours". Leave blank to import every timed event in the range.'))
+    block_type = forms.ChoiceField(
+        label=_('Import them as'), choices=CalendarBlock.BlockType.choices,
+        initial=CalendarBlock.BlockType.OFFICE_HOURS,
+        help_text=_('Use "Class" or "Unavailable" to show students when you\'re busy.'))
+    course = forms.ModelChoiceField(
+        label=_('Course'), queryset=Course.objects.none(), required=False,
+        help_text=_('Optional. Leave blank if these hours are open to all your students.'))
+
+    field_order = ['file', 'name', 'start_date', 'end_date', 'keyword', 'block_type', 'course']
+
+    def __init__(self, *args, professor, **kwargs):
+        self.professor = professor
+        self.import_data, self.notes = None, []
+        super().__init__(*args, **kwargs)
+        self.fields['course'].queryset = Course.objects.filter(professor=professor)
+        today = timezone.localdate()
+        self.fields['start_date'].initial = today
+        self.fields['end_date'].initial = today + datetime.timedelta(weeks=16)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        start, end = cleaned_data.get('start_date'), cleaned_data.get('end_date')
+        if start and end:
+            if end < start:
+                self.add_error('end_date', _('The end date must be on or after the start date.'))
+            elif (end - start).days > self.MAX_DAYS:
+                self.add_error('end_date', _('Choose a range of a year or less.'))
+        if self.errors or not cleaned_data.get('file'):
+            return cleaned_data
+        try:
+            self.import_data, self.notes = schedule_io.ics_to_import_data(
+                cleaned_data['file'], self.professor,
+                name=cleaned_data['name'].strip(), start_date=start, end_date=end,
+                keyword=cleaned_data.get('keyword', ''), block_type=cleaned_data['block_type'],
+                course=cleaned_data.get('course'))
+        except schedule_io.ScheduleImportError as e:
+            self.add_error('file', e.errors)
+        return cleaned_data
