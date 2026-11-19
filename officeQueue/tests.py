@@ -1,7 +1,9 @@
 import datetime
+import json
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
@@ -704,3 +706,322 @@ class FormTests(TestCase):
 
         self.client.post(reverse('block-delete', args=[blocks[0].pk]), {'apply_to': 'following'})
         self.assertFalse(BlockSeries.objects.filter(pk=series.pk).exists())
+
+
+class ScheduleImportExportTests(TestCase):
+    """My schedules list, weekly calendar, JSON export/import (claim I60) and .ics export."""
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        # A Monday, so the week grid (Sunday to Saturday) is easy to reason about.
+        cls.monday = datetime.date(2026, 11, 23)
+
+        cls.prof_user = User.objects.create_user('ada', 'ada@jmu.edu', 'pw')
+        cls.prof = cls.prof_user.profile
+        cls.prof.role = UserAccounts.Role.PROFESSOR
+        cls.prof.save()
+        cls.prof_user.user_permissions.add(*Permission.objects.filter(
+            codename__in=['add_officehourschedule', 'add_calendarblock']))
+
+        cls.other_user = User.objects.create_user('grace', 'grace@jmu.edu', 'pw')
+        other = cls.other_user.profile
+        other.role = UserAccounts.Role.PROFESSOR
+        other.save()
+        cls.other_user.user_permissions.add(Permission.objects.get(codename='add_officehourschedule'))
+        cls.other_schedule = OfficeHourSchedule.objects.create(
+            professor=other, schedule_name='Grace Fall', start_date=cls.monday, end_date=cls.monday)
+
+        cls.student_user = User.objects.create_user('john', 'john@jmu.edu', 'pw')
+
+        cls.course = Course.objects.create(
+            course_name='Applied Software Engineering', course_number='CS 347', section='0001',
+            professor=cls.prof)
+        cls.schedule = OfficeHourSchedule.objects.create(
+            professor=cls.prof, schedule_name='Fall 2026 Office Hours',
+            start_date=datetime.date(2026, 11, 1), end_date=datetime.date(2026, 12, 15))
+        series = BlockSeries.objects.create(schedule=cls.schedule, days_of_week='0,2')
+        for offset in (0, 2, 7, 9):  # Mon/Wed for two weeks
+            CalendarBlock.objects.create(
+                schedule=cls.schedule, series=series, course=cls.course,
+                block_date=cls.monday + datetime.timedelta(days=offset),
+                start_time=datetime.time(10), end_time=datetime.time(11), description='ENGEO 2125')
+        CalendarBlock.objects.create(
+            schedule=cls.schedule, block_date=cls.monday + datetime.timedelta(days=4),
+            start_time=datetime.time(14), end_time=datetime.time(15),
+            block_type=CalendarBlock.BlockType.UNAVAILABLE, description='Faculty meeting; room 101, "B"')
+
+    def setUp(self):
+        self.client.force_login(self.prof_user)
+
+    def _export(self, schedule=None):
+        response = self.client.get(reverse('schedule-export-json', args=[(schedule or self.schedule).pk]))
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def _upload(self, data, name='', filename='schedule.json'):
+        content = data if isinstance(data, bytes) else json.dumps(data).encode()
+        return self.client.post(reverse('schedule-import'), {
+            'file': SimpleUploadedFile(filename, content, content_type='application/json'),
+            'name': name,
+        })
+
+    # --- Access ----------------------------------------------------------
+
+    def test_pages_redirect_anonymous_to_login(self):
+        self.client.logout()
+        for url in (reverse('my-schedules'), reverse('schedule-import'),
+                    reverse('schedule-calendar', args=[self.schedule.pk]),
+                    reverse('schedule-export-json', args=[self.schedule.pk]),
+                    reverse('schedule-export-ics', args=[self.schedule.pk]),
+                    reverse('my-calendar')):
+            response = self.client.get(url)
+            self.assertRedirects(response, '/accounts/login/?next=' + url,
+                                 fetch_redirect_response=False, msg_prefix=url)
+
+    def test_students_cannot_list_import_or_export_json(self):
+        self.client.force_login(self.student_user)
+        for url in (reverse('my-schedules'), reverse('schedule-import'),
+                    reverse('schedule-export-json', args=[self.schedule.pk])):
+            self.assertEqual(self.client.get(url).status_code, 403, url)
+
+    def test_other_professors_cannot_export_json(self):
+        response = self.client.get(reverse('schedule-export-json', args=[self.other_schedule.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    # --- Who sees what on the calendar -------------------------------------
+
+    def _calendar(self, week='2026-11-25'):
+        return self.client.get(reverse('schedule-calendar', args=[self.schedule.pk]) + f'?week={week}')
+
+    def test_owner_sees_every_block_and_edit_buttons(self):
+        response = self._calendar()
+        self.assertTrue(response.context['can_edit'])
+        self.assertEqual(response.context['week_block_count'], 3)
+        self.assertContains(response, reverse('schedule-export-json', args=[self.schedule.pk]))
+        self.assertContains(response, 'Add office hours')
+
+    def test_student_sees_office_hours_only_read_only(self):
+        self.client.force_login(self.student_user)
+        response = self._calendar()
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context['can_edit'])
+        self.assertEqual(response.context['week_block_count'], 2)  # the Unavailable block is hidden
+        self.assertNotContains(response, 'Faculty meeting')
+        self.assertNotContains(response, reverse('schedule-export-json', args=[self.schedule.pk]))
+        self.assertNotContains(response, '?schedule=')  # no "Add office hours" button
+        self.assertContains(response, reverse('schedule-export-ics', args=[self.schedule.pk]))
+
+    def test_other_professor_sees_calendar_read_only(self):
+        self.client.force_login(self.other_user)
+        response = self._calendar()
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context['can_edit'])
+        self.assertEqual(response.context['week_block_count'], 2)
+
+    def test_student_reservations_are_highlighted(self):
+        monday_block, wednesday_block = self.schedule.blocks.filter(
+            block_date__in=[self.monday, self.monday + datetime.timedelta(days=2)]).order_by('block_date')
+        student = self.student_user.profile
+        OfficeHourQueue.objects.create(block=monday_block, student=student, queue_position=2)
+        OfficeHourQueue.objects.create(block=wednesday_block, student=student, queue_position=1,
+                                       status=OfficeHourQueue.Status.CANCELLED)
+        self.client.force_login(self.student_user)
+        response = self._calendar()
+        blocks = {b.pk: b for day in response.context['week_days'] for b in day['blocks']}
+        self.assertEqual(blocks[monday_block.pk].my_entry.queue_position, 2)
+        self.assertIsNone(blocks[wednesday_block.pk].my_entry)  # cancelled doesn't count
+        self.assertContains(response, 'Reserved · #2 Waiting')
+        self.assertContains(response, 'calendar-block-reserved', count=1)
+
+    def test_my_calendar_shows_reservations_across_professors(self):
+        student = self.student_user.profile
+        mine = self.schedule.blocks.get(block_date=self.monday)
+        grace_block = CalendarBlock.objects.create(
+            schedule=self.other_schedule, block_date=self.monday,
+            start_time=datetime.time(13), end_time=datetime.time(14))
+        OfficeHourQueue.objects.create(block=mine, student=student, queue_position=1)
+        OfficeHourQueue.objects.create(block=grace_block, student=student, queue_position=3)
+        self.client.force_login(self.student_user)
+        response = self.client.get(reverse('my-calendar') + '?week=2026-11-23')
+        self.assertEqual(response.context['week_block_count'], 2)
+        self.assertContains(response, 'Reserved · #1 Waiting')
+        self.assertContains(response, 'Reserved · #3 Waiting')
+        self.assertContains(response, '<br>ada')  # professor names are shown
+        self.assertContains(response, '<br>grace')
+        other_week = self.client.get(reverse('my-calendar') + '?week=2026-12-07')
+        self.assertEqual(other_week.context['week_block_count'], 0)
+
+    def test_student_ics_has_office_hours_only(self):
+        self.client.force_login(self.student_user)
+        text = self.client.get(reverse('schedule-export-ics', args=[self.schedule.pk])).content.decode()
+        self.assertEqual(text.count('BEGIN:VEVENT'), 4)
+        self.assertNotIn('Faculty meeting', text)
+
+    def test_admin_can_do_everything(self):
+        admin = get_user_model().objects.create_superuser('boss', 'boss@jmu.edu', 'pw')
+        self.client.force_login(admin)
+        listing = self.client.get(reverse('my-schedules'))
+        self.assertContains(listing, 'Fall 2026 Office Hours')
+        self.assertContains(listing, 'Grace Fall')
+        self.assertContains(listing, 'All schedules')
+        calendar = self.client.get(reverse('schedule-calendar', args=[self.schedule.pk]) + '?week=2026-11-25')
+        self.assertTrue(calendar.context['can_edit'])
+        self.assertContains(calendar, 'Faculty meeting')
+        self.assertEqual(self.client.get(
+            reverse('schedule-export-json', args=[self.other_schedule.pk])).status_code, 200)
+        self.assertEqual(self.client.get(reverse('schedule-import')).status_code, 200)
+
+    def test_my_schedules_lists_only_own_with_links(self):
+        response = self.client.get(reverse('my-schedules'))
+        self.assertContains(response, 'Fall 2026 Office Hours')
+        self.assertNotContains(response, 'Grace Fall')
+        self.assertContains(response, reverse('schedule-export-json', args=[self.schedule.pk]))
+        self.assertContains(response, reverse('schedule-import'))
+        self.assertEqual(response.context['schedules'][0].block_count, 5)
+
+    # --- Weekly calendar -------------------------------------------------
+
+    def test_calendar_shows_requested_week_sunday_to_saturday(self):
+        url = reverse('schedule-calendar', args=[self.schedule.pk])
+        response = self.client.get(url + '?week=2026-11-25')  # a Wednesday
+        days = response.context['week_days']
+        self.assertEqual(days[0]['date'], datetime.date(2026, 11, 22))  # Sunday
+        self.assertEqual(days[6]['date'], datetime.date(2026, 11, 28))  # Saturday
+        self.assertEqual([len(day['blocks']) for day in days], [0, 1, 0, 1, 0, 1, 0])
+        self.assertEqual(response.context['week_block_count'], 3)
+        self.assertContains(response, 'Faculty meeting')
+        self.assertContains(response, '?week=2026-11-29')  # next week link
+
+    def test_calendar_hides_arrows_past_schedule_edges(self):
+        url = reverse('schedule-calendar', args=[self.schedule.pk])
+        first = self.client.get(url + '?week=2026-11-01')
+        self.assertFalse(first.context['has_previous'])
+        last = self.client.get(url + '?week=2026-12-15')
+        self.assertFalse(last.context['has_next'])
+
+    def test_calendar_ignores_bad_week_parameter(self):
+        response = self.client.get(reverse('schedule-calendar', args=[self.schedule.pk]) + '?week=nope')
+        self.assertEqual(response.status_code, 200)
+
+    # --- JSON export -----------------------------------------------------
+
+    def test_export_json_is_a_download_without_database_ids(self):
+        response = self.client.get(reverse('schedule-export-json', args=[self.schedule.pk]))
+        self.assertEqual(response['Content-Type'], 'application/json')
+        self.assertIn('attachment; filename="fall-2026-office-hours.json"', response['Content-Disposition'])
+        data = response.json()
+        self.assertEqual(data['format'], 'officequeue-schedule')
+        self.assertEqual(data['schedule']['name'], 'Fall 2026 Office Hours')
+        self.assertEqual(data['series'], [{'id': 1, 'days_of_week': ['Monday', 'Wednesday']}])
+        self.assertEqual(len(data['blocks']), 5)
+        self.assertEqual(data['blocks'][0], {
+            'date': '2026-11-23', 'start_time': '10:00', 'end_time': '11:00', 'type': 'Office Hours',
+            'course': {'course_number': 'CS 347', 'section': '0001'}, 'description': 'ENGEO 2125', 'series': 1})
+        self.assertNotIn('id', data['schedule'])
+        self.assertTrue(all('id' not in block for block in data['blocks']))
+
+    # --- JSON import -----------------------------------------------------
+
+    def test_export_then_import_round_trip(self):
+        data = self._export()
+        response = self._upload(data, name='Spring copy')
+        new = OfficeHourSchedule.objects.get(schedule_name='Spring copy')
+        self.assertRedirects(response, reverse('schedule-calendar', args=[new.pk]))
+        self.assertEqual(new.professor, self.prof)
+        self.assertEqual(new.calendar_source, 'JSON import')
+        self.assertEqual(new.blocks.count(), 5)
+        self.assertEqual(new.block_series.count(), 1)
+        self.assertEqual(new.block_series.get().weekdays, [0, 2])
+        self.assertEqual(new.blocks.filter(series__isnull=False).count(), 4)
+        self.assertEqual(new.blocks.filter(course=self.course).count(), 4)
+        unavailable = new.blocks.get(block_type=CalendarBlock.BlockType.UNAVAILABLE)
+        self.assertEqual(unavailable.description, 'Faculty meeting; room 101, "B"')
+        # Imported schedules export to the same blocks.
+        again = self._export(new)
+        self.assertEqual(again['blocks'], data['blocks'])
+
+    def test_import_keeps_file_name_when_no_new_name(self):
+        self._upload(self._export())
+        self.assertEqual(OfficeHourSchedule.objects.filter(
+            professor=self.prof, schedule_name='Fall 2026 Office Hours').count(), 2)
+
+    def test_import_matches_courses_case_insensitively(self):
+        data = self._export()
+        data['blocks'][0]['course'] = {'course_number': 'cs 347', 'section': '0001'}
+        self._upload(data, name='Lowercase')
+        new = OfficeHourSchedule.objects.get(schedule_name='Lowercase')
+        self.assertEqual(new.blocks.filter(course=self.course).count(), 4)
+
+    def test_import_rejects_unknown_course_and_saves_nothing(self):
+        data = self._export()
+        data['blocks'][1]['course'] = {'course_number': 'CS 999', 'section': '001'}
+        before = OfficeHourSchedule.objects.count()
+        response = self._upload(data)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Block 2: you don&#x27;t teach a course CS 999-001")
+        self.assertEqual(OfficeHourSchedule.objects.count(), before)
+
+    def test_import_cannot_use_another_professors_course(self):
+        # Grace imports Ada's file: Ada's CS 347 isn't Grace's course.
+        self.client.force_login(self.other_user)
+        response = self._upload(self._export_as_ada())
+        self.assertContains(response, "you don&#x27;t teach a course CS 347-0001")
+
+    def _export_as_ada(self):
+        self.client.force_login(self.prof_user)
+        data = self._export()
+        self.client.force_login(self.other_user)
+        return data
+
+    def test_import_lists_every_problem(self):
+        data = self._export()
+        data['blocks'][0]['end_time'] = '09:00'
+        data['blocks'][1]['date'] = '2027-05-01'
+        data['blocks'][2]['type'] = 'Party'
+        data['blocks'][3]['date'] = 'tomorrow'
+        response = self._upload(data)
+        errors = response.context['form'].errors['file']
+        self.assertEqual(len(errors), 4)
+        self.assertIn('Block 1: the end time must be after the start time.', errors)
+        self.assertTrue(any('Block 2: 2027-05-01 is outside the schedule' in e for e in errors))
+        self.assertTrue(any(e.startswith('Block 3: type must be one of') for e in errors))
+        self.assertTrue(any('"tomorrow" is not a date' in e for e in errors))
+
+    def test_import_rejects_files_that_are_not_schedules(self):
+        cases = [
+            (b'not json at all', 'is not valid JSON'),
+            (b'\xff\xfe\x00binary', 'is not a text file'),
+            (json.dumps({'hello': 'world'}).encode(), "isn&#x27;t an office hours schedule file"),
+            (json.dumps({'format': 'officequeue-schedule', 'version': 99}).encode(), 'format version 99'),
+        ]
+        for content, message in cases:
+            response = self._upload(content)
+            self.assertContains(response, message, msg_prefix=repr(content))
+        self.assertEqual(OfficeHourSchedule.objects.count(), 2)
+
+    def test_import_rejects_bad_series_reference(self):
+        data = self._export()
+        data['blocks'][0]['series'] = 7
+        response = self._upload(data)
+        self.assertContains(response, 'Block 1: series 7 is not listed')
+
+    def test_import_requires_permission(self):
+        self.prof_user.user_permissions.clear()
+        response = self.client.get(reverse('schedule-import'))
+        self.assertEqual(response.status_code, 403)
+
+    # --- .ics export -----------------------------------------------------
+
+    def test_export_ics_has_one_event_per_block(self):
+        response = self.client.get(reverse('schedule-export-ics', args=[self.schedule.pk]))
+        self.assertEqual(response['Content-Type'], 'text/calendar; charset=utf-8')
+        self.assertIn('fall-2026-office-hours.ics', response['Content-Disposition'])
+        text = response.content.decode()
+        self.assertTrue(text.startswith('BEGIN:VCALENDAR\r\n'))
+        self.assertEqual(text.count('BEGIN:VEVENT'), 5)
+        # 10:00 in New York on Nov 23 (EST, UTC-5) is 15:00 UTC.
+        self.assertIn('DTSTART:20261123T150000Z', text)
+        self.assertIn('SUMMARY:Office Hours - CS 347-0001', text)
+        self.assertIn(r'DESCRIPTION:Faculty meeting\; room 101\, "B"', text)
+        self.assertTrue(all(len(line.encode()) <= 75 for line in text.split('\r\n')))

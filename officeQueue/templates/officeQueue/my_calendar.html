@@ -1,0 +1,14 @@
+{% extends "base_generic.html" %}
+
+{% block title %}My Calendar | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>My calendar</h1>
+  <p>
+    The office hours you've reserved, across all of your professors.
+    <a href="{% url 'my-reservations' %}">See them as a list</a> or
+    <a href="{% url 'professors' %}">find a professor</a> to reserve more.
+  </p>
+
+  {% include "officeQueue/includes/week_grid.html" with show_professor=True %}
+{% endblock %}

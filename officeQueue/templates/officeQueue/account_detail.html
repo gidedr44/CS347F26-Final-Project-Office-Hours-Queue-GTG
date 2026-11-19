@@ -21,6 +21,18 @@
         {% endfor %}
       </ul>
 
+      <h2>Office hours calendars</h2>
+      <ul>
+        {% for schedule in account.schedules.all %}
+          <li>
+            <a href="{% url 'schedule-calendar' schedule.pk %}">{{ schedule.schedule_name }}</a>
+            ({{ schedule.start_date|date:"n/j/Y" }} – {{ schedule.end_date|date:"n/j/Y" }})
+          </li>
+        {% empty %}
+          <li>No schedules yet.</li>
+        {% endfor %}
+      </ul>
+
       <h2>Upcoming office hours</h2>
       <ul>
         {% for block in upcoming_blocks %}

@@ -54,6 +54,7 @@
                     <li><a href="{% url 'index' %}">Home</a></li>
                     {% if user.profile.is_professor %}
                     <li><a href="{% url 'my-blocks' %}">My office hours</a></li>
+                    <li><a href="{% url 'my-schedules' %}">My schedules</a></li>
                     {% else %}
                     <li><a href="{% url 'professors' %}">Find a professor</a></li>
                     <li><a href="{% url 'courses' %}">All courses</a></li>

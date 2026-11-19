@@ -1,0 +1,60 @@
+{% comment %}
+  A Sunday-to-Saturday grid of calendar blocks, with week navigation.
+  Usage: {% include "officeQueue/includes/week_grid.html" with show_professor=False %}
+  Needs the context from views._week_context. A block with `my_entry` set is highlighted
+  as the current student's reservation.
+{% endcomment %}
+<nav class="d-flex flex-wrap align-items-center gap-2 mb-3" aria-label="Choose week">
+  {% if has_previous %}
+    <a href="?week={{ previous_week|date:'Y-m-d' }}" class="btn btn-sm btn-outline-secondary">&larr; Previous week</a>
+  {% endif %}
+  <a href="?week={{ this_week|date:'Y-m-d' }}" class="btn btn-sm btn-outline-secondary">This week</a>
+  {% if has_next %}
+    <a href="?week={{ next_week|date:'Y-m-d' }}" class="btn btn-sm btn-outline-secondary">Next week &rarr;</a>
+  {% endif %}
+  <h2 class="h5 mb-0 ms-2">
+    Week of {{ week_start|date:"M j" }} – {{ week_end|date:"M j, Y" }}
+    <span class="text-muted fw-normal">({{ week_block_count }} block{{ week_block_count|pluralize }})</span>
+  </h2>
+</nav>
+
+<div class="table-responsive">
+  <table class="table table-bordered week-calendar">
+    <caption class="visually-hidden">Blocks for the week of {{ week_start|date:"F j, Y" }}</caption>
+    <thead>
+      <tr>
+        {% for day in week_days %}
+          <th scope="col" class="{% if day.is_today %}table-primary{% endif %}">
+            {{ day.date|date:"D" }}<br>
+            <span class="fw-normal">{{ day.date|date:"n/j" }}</span>
+            {% if day.is_today %}<span class="visually-hidden">(today)</span>{% endif %}
+          </th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        {% for day in week_days %}
+          <td class="{% if not day.in_range %}outside-schedule{% endif %}">
+            {% for calendar_block in day.blocks %}
+              <a href="{{ calendar_block.get_absolute_url }}"
+                 class="calendar-block calendar-block-{{ calendar_block.block_type }}{% if calendar_block.my_entry %} calendar-block-reserved{% endif %}">
+                {% if calendar_block.my_entry %}
+                  <span class="badge text-bg-success mb-1">Reserved · #{{ calendar_block.my_entry.queue_position }} {{ calendar_block.my_entry.get_status_display }}</span><br>
+                {% endif %}
+                <strong>{{ calendar_block.start_time|time:"g:i" }}–{{ calendar_block.end_time|time:"g:i A" }}</strong><br>
+                {{ calendar_block.get_block_type_display }}
+                {% if show_professor %}<br>{{ calendar_block.schedule.professor }}{% endif %}
+                {% if calendar_block.course %}<br>{{ calendar_block.course.course_number }}-{{ calendar_block.course.section }}{% endif %}
+                {% if calendar_block.description %}<br><small>{{ calendar_block.description|truncatechars:40 }}</small>{% endif %}
+                {% if calendar_block.series %}<br><small>Repeats weekly</small>{% endif %}
+              </a>
+            {% empty %}
+              {% if not day.in_range %}<span class="visually-hidden">Outside this schedule</span>{% endif %}
+            {% endfor %}
+          </td>
+        {% endfor %}
+      </tr>
+    </tbody>
+  </table>
+</div>

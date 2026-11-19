@@ -1,0 +1,55 @@
+{% extends "base_generic.html" %}
+
+{% block title %}My Schedules | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>{% if user.is_superuser %}All schedules{% else %}My schedules{% endif %}</h1>
+  <p>
+    Each schedule holds your office hours for a date range, such as a semester.
+    Export one to save a copy or move it to another site; import a file to create a new schedule from it.
+  </p>
+
+  <div class="d-flex flex-wrap gap-2 mb-4">
+    {% if perms.officeQueue.add_officehourschedule %}
+      <a href="{% url 'schedule-create' %}" class="btn btn-primary">New schedule</a>
+      <a href="{% url 'schedule-import' %}" class="btn btn-outline-primary">Import from JSON</a>
+    {% endif %}
+  </div>
+
+  {% if schedules %}
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th scope="col">Schedule</th>
+            {% if user.is_superuser %}<th scope="col">Professor</th>{% endif %}
+            <th scope="col">Dates</th>
+            <th scope="col">Blocks</th>
+            <th scope="col">Source</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for schedule in schedules %}
+            <tr>
+              <td><a href="{% url 'schedule-calendar' schedule.pk %}">{{ schedule.schedule_name }}</a></td>
+              {% if user.is_superuser %}<td>{{ schedule.professor }}</td>{% endif %}
+              <td>{{ schedule.start_date|date:"n/j/Y" }} – {{ schedule.end_date|date:"n/j/Y" }}</td>
+              <td>{{ schedule.block_count }}</td>
+              <td>{{ schedule.calendar_source|default:"—" }}</td>
+              <td class="text-nowrap">
+                <a href="{% url 'schedule-calendar' schedule.pk %}" class="btn btn-sm btn-outline-secondary">Calendar</a>
+                <a href="{% url 'schedule-export-json' schedule.pk %}" class="btn btn-sm btn-outline-secondary"
+                   aria-label="Export {{ schedule.schedule_name }} as JSON">Export JSON</a>
+                <a href="{% url 'schedule-export-ics' schedule.pk %}" class="btn btn-sm btn-outline-secondary"
+                   aria-label="Download {{ schedule.schedule_name }} for your calendar app">Add to my calendar (.ics)</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>You don't have any schedules yet.</p>
+  {% endif %}
+{% endblock %}
