@@ -13,7 +13,7 @@ from .models import (UserAccounts, Department, Course, OfficeHourSchedule, Block
 
 class IndexViewTests(TestCase):
     def test_index_page_renders(self):
-        response = self.client.get('/officeQueue/')
+        response = self.client.get(reverse('index'))
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Office Hours Queue Home')
