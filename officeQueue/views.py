@@ -470,24 +470,41 @@ class ScheduleCalendarView(LoginRequiredMixin, generic.DetailView):
 
 
 class MyCalendarView(LoginRequiredMixin, generic.TemplateView):
-    """A student's week of reserved office hours, across all of their professors."""
+    """Everyone's own weekly calendar, shown even when it's empty.
+
+    Professors see all of their blocks across every schedule; students see the office hours
+    they've reserved, across all of their professors.
+    """
     template_name = 'officeQueue/my_calendar.html'
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         week_start = _week_from_request(self.request, timezone.localdate())
+        week = (week_start, week_start + datetime.timedelta(days=6))
         profile = _profile_for(self.request.user)
-        entries = (OfficeHourQueue.objects
-                   .filter(student=profile,
-                           block__block_date__range=(week_start, week_start + datetime.timedelta(days=6)))
-                   .exclude(status=OfficeHourQueue.Status.CANCELLED)
-                   .select_related('block__course', 'block__series', 'block__schedule__professor')
-                   .order_by('block__block_date', 'block__start_time'))
-        blocks = []
-        for entry in entries:
-            entry.block.my_entry = entry
-            blocks.append(entry.block)
+        is_professor = profile is not None and profile.is_professor
+
+        if is_professor:
+            blocks = list(CalendarBlock.objects
+                          .filter(schedule__professor=profile, block_date__range=week)
+                          .select_related('course', 'series', 'schedule')
+                          .order_by('block_date', 'start_time'))
+            context['has_schedules'] = profile.schedules.exists()
+        else:
+            entries = (OfficeHourQueue.objects
+                       .filter(student=profile, block__block_date__range=week)
+                       .exclude(status=OfficeHourQueue.Status.CANCELLED)
+                       .select_related('block__course', 'block__series', 'block__schedule__professor')
+                       .order_by('block__block_date', 'block__start_time'))
+            blocks = []
+            for entry in entries:
+                entry.block.my_entry = entry
+                blocks.append(entry.block)
+
         context.update(_week_context(week_start, blocks))
+        context['is_professor'] = is_professor
+        # Students see whose office hours each block is; a professor's are all their own.
+        context['show_professor'] = not is_professor
         return context
 
 

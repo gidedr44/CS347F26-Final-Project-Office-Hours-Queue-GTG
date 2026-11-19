@@ -4,11 +4,31 @@
 
 {% block content %}
   <h1>My calendar</h1>
-  <p>
-    The office hours you've reserved, across all of your professors.
-    <a href="{% url 'my-reservations' %}">See them as a list</a> or
-    <a href="{% url 'professors' %}">find a professor</a> to reserve more.
-  </p>
 
-  {% include "officeQueue/includes/week_grid.html" with show_professor=True %}
+  {% if is_professor %}
+    <p>All of your office hours, classes and unavailable times, across every schedule.</p>
+    <div class="d-flex flex-wrap gap-2 mb-3">
+      {% if perms.officeQueue.add_calendarblock and has_schedules %}
+        <a href="{% url 'block-create' %}" class="btn btn-primary">Add office hours</a>
+      {% endif %}
+      {% if perms.officeQueue.add_officehourschedule %}
+        <a href="{% url 'schedule-create' %}" class="btn {% if has_schedules %}btn-outline-primary{% else %}btn-primary{% endif %}">New schedule</a>
+        <a href="{% url 'schedule-import' %}" class="btn btn-outline-secondary">Import from JSON</a>
+      {% endif %}
+      <a href="{% url 'my-schedules' %}" class="btn btn-link">My schedules</a>
+    </div>
+    {% if not has_schedules %}
+      <div class="alert alert-info">
+        Your calendar is empty. Create a schedule (for example, "Fall 2026 Office Hours"), then add office hours to it.
+      </div>
+    {% endif %}
+  {% else %}
+    <p>
+      The office hours you've reserved, across all of your professors.
+      <a href="{% url 'my-reservations' %}">See them as a list</a> or
+      <a href="{% url 'professors' %}">find a professor</a> to reserve more.
+    </p>
+  {% endif %}
+
+  {% include "officeQueue/includes/week_grid.html" %}
 {% endblock %}

@@ -14,6 +14,7 @@
       <a href="{% url 'schedule-create' %}" class="btn btn-primary">New schedule</a>
       <a href="{% url 'schedule-import' %}" class="btn btn-outline-primary">Import from JSON</a>
     {% endif %}
+    <a href="{% url 'my-calendar' %}" class="btn btn-outline-secondary">My calendar</a>
   </div>
 
   {% if schedules %}

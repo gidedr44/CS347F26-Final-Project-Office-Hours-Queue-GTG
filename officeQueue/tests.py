@@ -852,6 +852,40 @@ class ScheduleImportExportTests(TestCase):
         other_week = self.client.get(reverse('my-calendar') + '?week=2026-12-07')
         self.assertEqual(other_week.context['week_block_count'], 0)
 
+    def test_my_calendar_is_there_even_when_empty(self):
+        for user in (self.student_user, self.other_user):
+            nobody = get_user_model().objects.create_user(f'new-{user.pk}', 'n@jmu.edu', 'pw')
+            if user is self.other_user:
+                profile = nobody.profile
+                profile.role = UserAccounts.Role.PROFESSOR
+                profile.save()
+                nobody.user_permissions.add(Permission.objects.get(codename='add_officehourschedule'))
+            self.client.force_login(nobody)
+            response = self.client.get(reverse('my-calendar'))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(response.context['week_days']), 7)
+            self.assertContains(response, 'Nothing on the calendar this week.')
+        # The empty professor is pointed at creating a schedule.
+        self.assertContains(response, 'Your calendar is empty.')
+        self.assertContains(response, reverse('schedule-create'))
+
+    def test_professor_my_calendar_shows_all_own_blocks(self):
+        spring = OfficeHourSchedule.objects.create(
+            professor=self.prof, schedule_name='Other schedule', start_date=self.monday, end_date=self.monday)
+        CalendarBlock.objects.create(schedule=spring, block_date=self.monday,
+                                     start_time=datetime.time(15), end_time=datetime.time(16))
+        response = self.client.get(reverse('my-calendar') + '?week=2026-11-25')
+        self.assertTrue(response.context['is_professor'])
+        # 2 series blocks + the Unavailable block + the block from the second schedule.
+        self.assertEqual(response.context['week_block_count'], 4)
+        self.assertContains(response, 'Faculty meeting')
+        self.assertNotContains(response, 'Grace')
+
+    def test_sidebar_links_to_my_calendar(self):
+        for user in (self.prof_user, self.student_user):
+            self.client.force_login(user)
+            self.assertContains(self.client.get(reverse('my-reservations')), reverse('my-calendar'))
+
     def test_student_ics_has_office_hours_only(self):
         self.client.force_login(self.student_user)
         text = self.client.get(reverse('schedule-export-ics', args=[self.schedule.pk])).content.decode()
