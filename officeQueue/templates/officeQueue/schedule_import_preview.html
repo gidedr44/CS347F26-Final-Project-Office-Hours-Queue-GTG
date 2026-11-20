@@ -1,0 +1,77 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Preview Import | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>Preview import</h1>
+  <p>
+    Step 2 of 2. This is what <code>{{ filename }}</code> will create. Nothing has been saved yet.
+  </p>
+
+  {% if notes %}
+    <div class="alert alert-secondary" style="max-width: 40rem;">
+      <strong>Left out:</strong>
+      <ul class="mb-0">{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>
+    </div>
+  {% endif %}
+
+  <div class="card mb-4" style="max-width: 40rem;">
+    <div class="card-body">
+      <h2 class="h5 card-title">{{ name }}</h2>
+      <dl class="row mb-0">
+        <dt class="col-sm-4">Schedule dates</dt>
+        <dd class="col-sm-8">{{ schedule.start_date|date:"M j, Y" }} – {{ schedule.end_date|date:"M j, Y" }}</dd>
+
+        <dt class="col-sm-4">Blocks</dt>
+        <dd class="col-sm-8">
+          {{ summary.block_count }}
+          {% if summary.by_type %}({% for label, count in summary.by_type %}{{ count }} {{ label|lower }}{% if not forloop.last %}, {% endif %}{% endfor %}){% endif %}
+        </dd>
+
+        {% if summary.first_date %}
+          <dt class="col-sm-4">First and last</dt>
+          <dd class="col-sm-8">{{ summary.first_date|date:"M j" }} – {{ summary.last_date|date:"M j, Y" }}</dd>
+        {% endif %}
+
+        <dt class="col-sm-4">Repeats weekly</dt>
+        <dd class="col-sm-8">
+          {% for days in summary.series %}{{ days }}{% if not forloop.last %}; {% endif %}{% empty %}None{% endfor %}
+          {% if summary.one_off_count %}<br><small class="text-muted">plus {{ summary.one_off_count }} one-time block{{ summary.one_off_count|pluralize }}</small>{% endif %}
+        </dd>
+
+        <dt class="col-sm-4">Courses</dt>
+        <dd class="col-sm-8">
+          {% for course in summary.courses %}✓ {{ course }}{% if not forloop.last %}<br>{% endif %}{% empty %}Open to all your students{% endfor %}
+        </dd>
+      </dl>
+    </div>
+  </div>
+
+  {% if rows %}
+    <div class="table-responsive">
+      <table class="table table-sm">
+        <caption>{% if more_rows %}The first {{ rows|length }} of {{ summary.block_count }} blocks.{% else %}All blocks.{% endif %}</caption>
+        <thead>
+          <tr><th scope="col">Date</th><th scope="col">Time</th><th scope="col">Type</th><th scope="col">Course</th><th scope="col">Details</th></tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td>{{ row.block_date|date:"D, n/j/Y" }}</td>
+              <td>{{ row.start_time|time:"g:i A" }} – {{ row.end_time|time:"g:i A" }}</td>
+              <td>{{ row.type_label }}</td>
+              <td>{% if row.course %}{{ row.course.course_number }}-{{ row.course.section }}{% else %}<span class="text-muted">Any</span>{% endif %}</td>
+              <td>{{ row.description|truncatechars:50 }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  <form method="post" class="d-flex gap-2">
+    {% csrf_token %}
+    <button type="submit" name="confirm" class="btn btn-primary">Import {{ summary.block_count }} block{{ summary.block_count|pluralize }}</button>
+    <button type="submit" name="cancel" class="btn btn-outline-secondary">Cancel</button>
+  </form>
+{% endblock %}
