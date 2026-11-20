@@ -1,0 +1,97 @@
+{% extends "base_generic.html" %}
+
+{% block title %}My Office Hours | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>My office hours</h1>
+
+  <form method="get" class="row g-2 align-items-end mb-4">
+    <div class="col-auto">
+      <label class="form-label" for="{{ filter_form.course.auto_id }}">{{ filter_form.course.label }}</label>
+      {{ filter_form.course }}
+    </div>
+    <div class="col-auto">
+      <button type="submit" class="btn btn-primary">Filter</button>
+      {% if is_filtered %}<a href="{% url 'my-office-hours' %}" class="btn btn-link">Clear</a>{% endif %}
+    </div>
+    {% if filter_form.course.errors %}
+      <div class="invalid-feedback d-block">
+        {% for error in filter_form.course.errors %}<p class="mb-0">{{ error }}</p>{% endfor %}
+      </div>
+    {% endif %}
+  </form>
+
+  {% if office_hours_list %}
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th scope="col">Courses</th>
+            <th scope="col">Schedule</th>
+            <th scope="col">Location</th>
+            <th scope="col">Every week</th>
+            <th scope="col">In queue</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for office_hours in office_hours_list %}
+            <tr>
+              <td><a href="{{ office_hours.get_absolute_url }}">{{ office_hours.get_courses_display|default:"No courses" }}</a></td>
+              <td>{{ office_hours.schedule }}</td>
+              <td>{{ office_hours.location }}</td>
+              <td>{{ office_hours.schedule.get_sessions_display|default:"No sessions" }}</td>
+              <td>{{ office_hours.active_count }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif is_filtered %}
+    <p>No office hours for this course.</p>
+  {% else %}
+    <p>
+      You have no office hours yet.
+      {% if perms.officeQueue.add_officehours %}<a href="{% url 'office-hours-create' %}">Add office hours</a>.{% endif %}
+    </p>
+  {% endif %}
+{% endblock %}
+
+{# The schedules go after the pagination links, so those stay right under the office hours they page through. #}
+{% block pagination %}
+  {{ block.super }}
+
+  <h2 class="h4 mt-5">My schedules</h2>
+  {% if schedules %}
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th scope="col">Schedule</th>
+            <th scope="col">Weekly sessions</th>
+            <th scope="col">Used by</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for schedule in schedules %}
+            <tr>
+              <td>{{ schedule }}</td>
+              <td>{{ schedule.get_sessions_display|default:"No sessions" }}</td>
+              <td>{{ schedule.office_hours_count }} office hours</td>
+              <td>
+                {% if perms.officeQueue.change_schedule %}<a href="{% url 'schedule-update' schedule.pk %}">Edit</a>{% endif %}
+                {% if perms.officeQueue.delete_schedule %}<a href="{% url 'schedule-delete' schedule.pk %}" class="ms-2">Delete</a>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>You have no schedules yet.</p>
+  {% endif %}
+  <p>
+    {% if perms.officeQueue.add_schedule %}<a href="{% url 'schedule-create' %}">Create a schedule</a> ·{% endif %}
+    <a href="{% url 'course-create' %}?next={{ request.get_full_path|urlencode }}">Add a course</a>
+  </p>
+{% endblock %}

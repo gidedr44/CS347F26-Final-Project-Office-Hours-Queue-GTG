@@ -2,8 +2,8 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import (UserAccounts, Department, Course, OfficeHourSchedule, BlockSeries, CalendarBlock,
-                     OfficeHourQueue)
+from .models import (UserAccounts, Department, Course, Schedule, ScheduleSession, SessionOverride,
+                     OfficeHours, OfficeHourQueue)
 
 
 class UserAccountsInline(admin.StackedInline):
@@ -30,7 +30,44 @@ admin.site.register(User, UserAdmin)
 admin.site.register(UserAccounts)
 admin.site.register(Department)
 admin.site.register(Course)
-admin.site.register(OfficeHourSchedule)
-admin.site.register(BlockSeries)
-admin.site.register(CalendarBlock)
-admin.site.register(OfficeHourQueue)
+
+
+class ScheduleSessionInline(admin.TabularInline):
+    model = ScheduleSession
+    extra = 1
+
+
+@admin.register(Schedule)
+class ScheduleAdmin(admin.ModelAdmin):
+    list_display = ['name', 'professor', 'start_date', 'end_date']
+    inlines = [ScheduleSessionInline]
+
+
+class SessionOverrideInline(admin.TabularInline):
+    model = SessionOverride
+    extra = 0
+
+
+@admin.register(ScheduleSession)
+class ScheduleSessionAdmin(admin.ModelAdmin):
+    list_display = ['__str__', 'schedule', 'location']
+    list_filter = ['day_of_week']
+    inlines = [SessionOverrideInline]
+
+
+@admin.register(SessionOverride)
+class SessionOverrideAdmin(admin.ModelAdmin):
+    list_display = ['__str__', 'original_date', 'date', 'is_cancelled']
+    list_filter = ['is_cancelled']
+
+
+@admin.register(OfficeHours)
+class OfficeHoursAdmin(admin.ModelAdmin):
+    list_display = ['__str__', 'professor', 'location']
+    filter_horizontal = ['courses']
+
+
+@admin.register(OfficeHourQueue)
+class OfficeHourQueueAdmin(admin.ModelAdmin):
+    list_display = ['__str__', 'office_hours', 'session', 'session_date', 'status']
+    list_filter = ['status', 'session_date']

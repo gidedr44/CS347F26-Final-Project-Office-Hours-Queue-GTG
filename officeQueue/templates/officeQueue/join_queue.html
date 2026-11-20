@@ -3,12 +3,13 @@
 {% block title %}Join Queue | Office Hours Queue{% endblock %}
 
 {% block content %}
-  <h1>Join the queue: {{ calendar_block.professor }}</h1>
+  <h1>Join the queue: {{ occurrence.professor }}</h1>
 
-  <p><strong>Date:</strong> {{ calendar_block.block_date|date:"l, n/j/Y" }}</p>
-  <p><strong>Time:</strong> {{ calendar_block.start_time|time:"g:i A" }} – {{ calendar_block.end_time|time:"g:i A" }}</p>
-  {% if calendar_block.course %}<p><strong>Course:</strong> {{ calendar_block.course }}</p>{% endif %}
-  {% with waiting=calendar_block.queue_entries.count %}
+  <p><strong>Date:</strong> {{ occurrence.date|date:"l, n/j/Y" }}</p>
+  <p><strong>Time:</strong> {{ occurrence.start_time|time:"g:i A" }} – {{ occurrence.end_time|time:"g:i A" }}</p>
+  <p><strong>Location:</strong> {{ occurrence.location }}</p>
+  <p><strong>Courses:</strong> {{ occurrence.office_hours.get_courses_display|default:"None listed" }}</p>
+  {% with waiting=occurrence.queue_entries.count %}
     <p>{{ waiting }} student{{ waiting|pluralize }} signed up so far.</p>
   {% endwith %}
 
@@ -16,6 +17,6 @@
     {% csrf_token %}
     {% include "officeQueue/includes/form_fields.html" with form=form %}
     <button type="submit" class="btn btn-primary">Join queue</button>
-    <a href="{{ calendar_block.get_absolute_url }}" class="btn btn-link">Cancel</a>
+    <a href="{{ occurrence.get_absolute_url }}" class="btn btn-link">Cancel</a>
   </form>
 {% endblock %}

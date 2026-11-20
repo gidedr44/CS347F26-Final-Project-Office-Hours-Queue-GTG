@@ -23,15 +23,13 @@
 
       <h2>Upcoming office hours</h2>
       <ul>
-        {% for block in upcoming_blocks %}
+        {% for occurrence in upcoming_occurrences %}
           <li>
-            <a href="{{ block.get_absolute_url }}">
-              {{ block.block_date|date:"l, n/j/Y" }}, {{ block.start_time|time:"g:i A" }} – {{ block.end_time|time:"g:i A" }}
-            </a>
-            {% if block.course %}({{ block.course.course_number }}){% endif %}
+            {% include "officeQueue/includes/occurrence_link.html" with occurrence=occurrence %}
+            ({% if occurrence.office_hours.get_courses_display %}{{ occurrence.office_hours.get_courses_display }}, {% endif %}{{ occurrence.location }})
           </li>
         {% empty %}
-          <li>No upcoming office hours.</li>
+          <li>No office hours in the next two weeks.</li>
         {% endfor %}
       </ul>
     </div>
@@ -45,9 +43,8 @@
       <ul>
         {% for entry in queue_entries %}
           <li>
-            <a href="{{ entry.block.get_absolute_url }}">
-              {{ entry.block.professor }}, {{ entry.block.block_date|date:"n/j/Y" }} {{ entry.block.start_time|time:"g:i A" }}
-            </a>
+            {{ entry.office_hours.professor }}:
+            {% include "officeQueue/includes/occurrence_link.html" with occurrence=entry.occurrence %}
             (#{{ entry.queue_position }}, {{ entry.get_status_display }})
           </li>
         {% empty %}

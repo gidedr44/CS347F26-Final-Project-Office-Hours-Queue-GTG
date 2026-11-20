@@ -1,0 +1,54 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Office Hours {{ occurrence.date|date:"n/j" }} | Office Hours Queue{% endblock %}
+
+{% block sidebar %}
+  {{ block.super }}
+  {% if is_owner and occurrence.is_upcoming and perms.officeQueue.change_schedule %}
+    <hr>
+    <ul class="sidebar-nav">
+      <li><a href="{{ occurrence.get_change_url }}">Change or cancel this date</a></li>
+    </ul>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  <h1>Office hours: <a href="{{ occurrence.professor.get_absolute_url }}">{{ occurrence.professor }}</a></h1>
+
+  {% if occurrence.is_cancelled %}
+    <div class="alert alert-danger" role="alert">
+      These office hours on {{ occurrence.scheduled_date|date:"l, n/j/Y" }} are cancelled.
+    </div>
+  {% elif occurrence.is_changed %}
+    <div class="alert alert-info" role="alert">
+      Changed for this date only. These office hours are usually
+      {{ occurrence.session }}{% if occurrence.date != occurrence.scheduled_date %}, and would have met on {{ occurrence.scheduled_date|date:"l, n/j" }}{% endif %}.
+    </div>
+  {% endif %}
+
+  <p><strong>Date:</strong> {{ occurrence.date|date:"l, n/j/Y" }}</p>
+  <p><strong>Time:</strong> {{ occurrence.start_time|time:"g:i A" }} – {{ occurrence.end_time|time:"g:i A" }}</p>
+  <p><strong>Location:</strong> {{ occurrence.location }}</p>
+  <p><strong>Courses:</strong> {{ occurrence.office_hours.get_courses_display|default:"None listed" }}</p>
+  <p><a href="{{ occurrence.office_hours.get_absolute_url }}">All dates for these office hours</a></p>
+
+  {% if occurrence.is_upcoming and not occurrence.is_cancelled and not user.profile.is_professor %}
+    <p><a href="{{ occurrence.get_join_url }}" class="btn btn-primary">Join the queue</a></p>
+  {% endif %}
+
+  <div class="ms-4 mt-4">
+    <h2>Queue</h2>
+
+    {% for entry in queue_entries %}
+      <hr>
+      <p class="{% if entry.status == 'W' %}text-warning{% elif entry.status == 'I' %}text-success{% else %}text-muted{% endif %}">
+        {{ entry.get_status_display }}
+      </p>
+      <p><strong>{{ entry.queue_position }}.</strong> {{ entry.student }}</p>
+      {% if entry.question %}<p>{{ entry.question }}</p>{% endif %}
+      <p class="text-muted">Joined {{ entry.joined_at|time:"g:i A" }}</p>
+    {% empty %}
+      <p>Nobody is in the queue yet.</p>
+    {% endfor %}
+  </div>
+{% endblock %}

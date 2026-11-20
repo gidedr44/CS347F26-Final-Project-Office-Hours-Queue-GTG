@@ -8,12 +8,10 @@
   {% if queue_entries %}
     <p>{{ page_obj.paginator.count }} student{{ page_obj.paginator.count|pluralize }} waiting or in progress.</p>
     {% for entry in queue_entries %}
-      {% ifchanged entry.block %}
+      {% ifchanged entry.office_hours_id entry.session_id entry.session_date %}
         <h2 class="h4 mt-4">
-          <a href="{{ entry.block.get_absolute_url }}">
-            {{ entry.block.block_date|date:"l, n/j/Y" }}, {{ entry.block.start_time|time:"g:i A" }} – {{ entry.block.end_time|time:"g:i A" }}
-          </a>
-          {% if entry.block.course %}({{ entry.block.course.course_number }}){% endif %}
+          {% include "officeQueue/includes/occurrence_link.html" with occurrence=entry.occurrence %}
+          {% if entry.office_hours.get_courses_display %}({{ entry.office_hours.get_courses_display }}){% endif %}
         </h2>
       {% endifchanged %}
       <div class="ms-4">
