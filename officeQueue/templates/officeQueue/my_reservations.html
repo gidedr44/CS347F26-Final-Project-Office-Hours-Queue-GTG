@@ -11,10 +11,9 @@
     <ul>
       {% for entry in queue_entries %}
       <li class="{% if entry.status == 'W' %}text-warning{% elif entry.status == 'I' %}text-success{% else %}text-muted{% endif %}">
-        <a href="{{ entry.block.get_absolute_url }}">
-          {{ entry.block.professor }}, {{ entry.block.block_date|date:"l, n/j/Y" }} {{ entry.block.start_time|time:"g:i A" }}
-        </a>
-        {% if entry.block.course %}({{ entry.block.course.course_number }}){% endif %}
+        {{ entry.office_hours.professor }}:
+        {% include "officeQueue/includes/occurrence_link.html" with occurrence=entry.occurrence %}
+        ({% if entry.office_hours.get_courses_display %}{{ entry.office_hours.get_courses_display }}, {% endif %}{{ entry.occurrence.location }})
         — #{{ entry.queue_position }}, {{ entry.get_status_display }}
       </li>
       {% endfor %}

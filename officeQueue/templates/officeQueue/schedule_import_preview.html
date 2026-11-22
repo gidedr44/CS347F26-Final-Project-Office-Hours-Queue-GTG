@@ -22,46 +22,47 @@
         <dt class="col-sm-4">Schedule dates</dt>
         <dd class="col-sm-8">{{ schedule.start_date|date:"M j, Y" }} – {{ schedule.end_date|date:"M j, Y" }}</dd>
 
-        <dt class="col-sm-4">Blocks</dt>
+        <dt class="col-sm-4">Every week</dt>
         <dd class="col-sm-8">
-          {{ summary.block_count }}
-          {% if summary.by_type %}({% for label, count in summary.by_type %}{{ count }} {{ label|lower }}{% if not forloop.last %}, {% endif %}{% endfor %}){% endif %}
+          {% for session in summary.sessions %}
+            {{ session.label }}{% if session.location %} <span class="text-muted">({{ session.location }})</span>{% endif %}{% if not forloop.last %}<br>{% endif %}
+          {% endfor %}
         </dd>
 
-        {% if summary.first_date %}
-          <dt class="col-sm-4">First and last</dt>
-          <dd class="col-sm-8">{{ summary.first_date|date:"M j" }} – {{ summary.last_date|date:"M j, Y" }}</dd>
-        {% endif %}
+        <dt class="col-sm-4">Meetings</dt>
+        <dd class="col-sm-8">{{ summary.meeting_count }}</dd>
 
-        <dt class="col-sm-4">Repeats weekly</dt>
+        <dt class="col-sm-4">Date changes</dt>
         <dd class="col-sm-8">
-          {% for days in summary.series %}{{ days }}{% if not forloop.last %}; {% endif %}{% empty %}None{% endfor %}
-          {% if summary.one_off_count %}<br><small class="text-muted">plus {{ summary.one_off_count }} one-time block{{ summary.one_off_count|pluralize }}</small>{% endif %}
-        </dd>
-
-        <dt class="col-sm-4">Courses</dt>
-        <dd class="col-sm-8">
-          {% for course in summary.courses %}✓ {{ course }}{% if not forloop.last %}<br>{% endif %}{% empty %}Open to all your students{% endfor %}
+          {% if summary.changes %}
+            {{ summary.cancelled_count }} cancelled, {{ summary.moved_count }} moved or changed
+          {% else %}
+            None
+          {% endif %}
         </dd>
       </dl>
     </div>
   </div>
 
-  {% if rows %}
+  {% if change_rows %}
     <div class="table-responsive">
       <table class="table table-sm">
-        <caption>{% if more_rows %}The first {{ rows|length }} of {{ summary.block_count }} blocks.{% else %}All blocks.{% endif %}</caption>
+        <caption>{% if more_rows %}The first {{ change_rows|length }} of {{ summary.changes|length }} date changes.{% else %}All date changes.{% endif %}</caption>
         <thead>
-          <tr><th scope="col">Date</th><th scope="col">Time</th><th scope="col">Type</th><th scope="col">Course</th><th scope="col">Details</th></tr>
+          <tr><th scope="col">Session</th><th scope="col">Regular date</th><th scope="col">Change</th></tr>
         </thead>
         <tbody>
-          {% for row in rows %}
+          {% for change in change_rows %}
             <tr>
-              <td>{{ row.block_date|date:"D, n/j/Y" }}</td>
-              <td>{{ row.start_time|time:"g:i A" }} – {{ row.end_time|time:"g:i A" }}</td>
-              <td>{{ row.type_label }}</td>
-              <td>{% if row.course %}{{ row.course.course_number }}-{{ row.course.section }}{% else %}<span class="text-muted">Any</span>{% endif %}</td>
-              <td>{{ row.description|truncatechars:50 }}</td>
+              <td>{{ change.session_label }}</td>
+              <td>{{ change.original_date|date:"D, n/j/Y" }}</td>
+              <td>
+                {% if change.is_cancelled %}
+                  Cancelled
+                {% else %}
+                  {{ change.date|date:"D, n/j" }}, {{ change.start_time|time:"g:i A" }} – {{ change.end_time|time:"g:i A" }}{% if change.location %}, {{ change.location }}{% endif %}
+                {% endif %}
+              </td>
             </tr>
           {% endfor %}
         </tbody>
@@ -69,9 +70,10 @@
     </div>
   {% endif %}
 
+  <p>After importing, you'll choose the courses and location for these office hours.</p>
   <form method="post" class="d-flex gap-2">
     {% csrf_token %}
-    <button type="submit" name="confirm" class="btn btn-primary">Import {{ summary.block_count }} block{{ summary.block_count|pluralize }}</button>
+    <button type="submit" name="confirm" class="btn btn-primary">Import schedule</button>
     <button type="submit" name="cancel" class="btn btn-outline-secondary">Cancel</button>
   </form>
 {% endblock %}

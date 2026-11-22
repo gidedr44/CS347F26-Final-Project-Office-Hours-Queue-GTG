@@ -1,0 +1,24 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Delete Office Hours | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>Delete office hours</h1>
+
+  <p>{{ office_hours.get_courses_display }} office hours on {{ office_hours.schedule }}, in {{ office_hours.location }}.</p>
+
+  {% if upcoming_entry_count %}
+    <div class="alert alert-warning" role="alert">
+      Deleting these office hours will also remove {{ upcoming_entry_count }} upcoming queue
+      entr{{ upcoming_entry_count|pluralize:"y,ies" }}.
+    </div>
+  {% endif %}
+
+  <p>The schedule itself is kept, so you can reuse it.</p>
+  <p>Are you sure you want to delete these office hours?</p>
+  <form action="" method="post">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-danger">Yes, delete</button>
+    <a href="{{ office_hours.get_absolute_url }}" class="btn btn-link">Cancel</a>
+  </form>
+{% endblock %}

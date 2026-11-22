@@ -53,7 +53,7 @@
                 <ul class="sidebar-nav">
                     <li><a href="{% url 'index' %}">Home</a></li>
                     {% if user.profile.is_professor %}
-                    <li><a href="{% url 'my-blocks' %}">My office hours</a></li>
+                    <li><a href="{% url 'my-office-hours' %}">My office hours</a></li>
                     <li><a href="{% url 'my-calendar' %}">My calendar</a></li>
                     <li><a href="{% url 'my-schedules' %}">My schedules</a></li>
                     {% else %}
@@ -68,15 +68,17 @@
                     {% if user.profile %}
                     <li><a href="{{ user.profile.get_absolute_url }}">My profile</a></li>
                     {% endif %}
+                    {% if not user.profile.is_professor %}
                     <li><a href="{% url 'my-reservations' %}">My reservations</a></li>
+                    {% endif %}
                     {% if perms.officeQueue.can_manage_queue %}
                     <li><a href="{% url 'my-queue' %}">Live queue</a></li>
                     {% endif %}
-                    {% if perms.officeQueue.add_officehourschedule %}
+                    {% if perms.officeQueue.add_schedule %}
                     <li><a href="{% url 'schedule-create' %}">New schedule</a></li>
                     {% endif %}
-                    {% if perms.officeQueue.add_calendarblock %}
-                    <li><a href="{% url 'block-create' %}">Add office hours</a></li>
+                    {% if perms.officeQueue.add_officehours %}
+                    <li><a href="{% url 'office-hours-create' %}">Add office hours</a></li>
                     {% endif %}
                     <li>
                         <form id="logout-form" method="post" action="{% url 'account_logout' %}">

@@ -1,0 +1,8 @@
+{% comment %}
+  A link to one meeting of some office hours, flagged if that date was changed or cancelled.
+  Usage: {% include "officeQueue/includes/occurrence_link.html" with occurrence=occurrence %}
+{% endcomment %}
+<a href="{{ occurrence.get_absolute_url }}" {% if occurrence.is_cancelled %}class="text-decoration-line-through"{% endif %}>
+  {{ occurrence.date|date:"l, n/j/Y" }}, {{ occurrence.start_time|time:"g:i A" }} – {{ occurrence.end_time|time:"g:i A" }}
+</a>
+{% if occurrence.is_cancelled %}<span class="badge text-bg-danger">Cancelled</span>{% elif occurrence.is_changed %}<span class="badge text-bg-info">Changed</span>{% endif %}

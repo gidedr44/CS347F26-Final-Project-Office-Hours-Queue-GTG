@@ -43,13 +43,14 @@
 .calendar-block:focus {
     text-decoration: underline;
 }
-/* O = office hours, C = class, U = unavailable (CalendarBlock.BlockType) */
-.calendar-block-O { background: #cfe2ff; border-color: #0d6efd; }
-.calendar-block-C { background: #e2e3e5; border-color: #6c757d; }
-.calendar-block-U { background: #f8d7da; border-color: #dc3545; }
-/* A block the logged-in student has reserved */
+/* An office hours meeting */
+.calendar-block { background: #cfe2ff; border-color: #0d6efd; }
+/* A meeting cancelled for that one date */
+.calendar-block-cancelled { background: #f8f9fa; border-color: #adb5bd; color: #6c757d; }
+.calendar-block-cancelled strong { text-decoration: line-through; }
+/* A meeting the logged-in student has reserved */
 .calendar-block-reserved { outline: 2px solid #198754; outline-offset: 1px; }
-/* "+" in a calendar day: add weekly office hours on that weekday */
+/* "+" in a calendar day: add a weekly session on that weekday */
 .calendar-add {
     float: right;
     margin: -0.25rem -0.25rem 0.25rem 0.25rem;

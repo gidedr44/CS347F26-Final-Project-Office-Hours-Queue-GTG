@@ -1,0 +1,11 @@
+{% comment %}
+  Lists some office hours' weekly sessions, each with its location (or the office hours' own).
+  Usage: {% include "officeQueue/includes/session_list.html" with office_hours=office_hours %}
+{% endcomment %}
+<ul>
+  {% for session in office_hours.schedule.sessions.all %}
+    <li>{{ session }} <span class="text-muted">({{ session.location|default:office_hours.location }})</span></li>
+  {% empty %}
+    <li>No weekly sessions yet.</li>
+  {% endfor %}
+</ul>

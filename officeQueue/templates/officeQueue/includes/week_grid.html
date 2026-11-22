@@ -1,12 +1,12 @@
 {% comment %}
-  A Sunday-to-Saturday grid of calendar blocks, with week navigation.
+  A Sunday-to-Saturday grid of office hours meetings, with week navigation.
   Usage: {% include "officeQueue/includes/week_grid.html" with show_professor=False %}
-  Needs the context from views._week_context. A block with `my_entry` set is highlighted
-  as the current student's reservation. Optional context:
-    show_queue_counts  show "N waiting" on office hours (needs `active_count` on each block)
-    show_join          show "Join queue" on upcoming office hours the student hasn't reserved
-    add_block_url      start of the "Add office hours" link for each day's + button
-    hide_private_details  leave out the description of Unavailable blocks (for viewers)
+  Needs the context from views._week_context. Each day's `items` have an `occurrence`; an item
+  with `my_entry` is highlighted as the current student's reservation. Optional context:
+    show_professor     show whose office hours each meeting is
+    show_queue_counts  show "N waiting" on each meeting (needs `active_count` on each item)
+    show_join          show "Join queue" on upcoming meetings the student hasn't reserved
+    add_session_url    start of the "add a weekly session" link for each day's + button
 {% endcomment %}
 <nav class="d-flex flex-wrap align-items-center gap-2 mb-3" aria-label="Choose week">
   {% if has_previous %}
@@ -18,17 +18,17 @@
   {% endif %}
   <h2 class="h5 mb-0 ms-2">
     Week of {{ week_start|date:"M j" }} – {{ week_end|date:"M j, Y" }}
-    <span class="text-muted fw-normal">({{ week_block_count }} block{{ week_block_count|pluralize }})</span>
+    <span class="text-muted fw-normal">({{ week_meeting_count }} meeting{{ week_meeting_count|pluralize }})</span>
   </h2>
 </nav>
 
-{% if not week_block_count %}
+{% if not week_meeting_count %}
   <p class="text-muted">Nothing on the calendar this week.</p>
 {% endif %}
 
 <div class="table-responsive">
   <table class="table table-bordered week-calendar">
-    <caption class="visually-hidden">Blocks for the week of {{ week_start|date:"F j, Y" }}</caption>
+    <caption class="visually-hidden">Office hours for the week of {{ week_start|date:"F j, Y" }}</caption>
     <thead>
       <tr>
         {% for day in week_days %}
@@ -44,36 +44,41 @@
       <tr>
         {% for day in week_days %}
           <td class="{% if not day.in_range %}outside-schedule{% endif %}">
-            {% if add_block_url and day.in_range and day.date >= today %}
-              <a href="{{ add_block_url }}weekday={{ day.weekday }}" class="calendar-add"
-                 title="Add weekly office hours on {{ day.date|date:'l' }}s"
-                 aria-label="Add weekly office hours on {{ day.date|date:'l' }}s">+</a>
+            {% if add_session_url and day.in_range and day.date >= today %}
+              <a href="{{ add_session_url }}weekday={{ day.weekday }}" class="calendar-add"
+                 title="Add a weekly session on {{ day.date|date:'l' }}s"
+                 aria-label="Add a weekly session on {{ day.date|date:'l' }}s">+</a>
             {% endif %}
-            {% for calendar_block in day.blocks %}
-              <div class="calendar-block calendar-block-{{ calendar_block.block_type }}{% if calendar_block.my_entry %} calendar-block-reserved{% endif %}">
-                {% if calendar_block.my_entry %}
-                  <span class="badge text-bg-success mb-1">Reserved · #{{ calendar_block.my_entry.queue_position }} {{ calendar_block.my_entry.get_status_display }}</span><br>
-                {% endif %}
-                <a href="{{ calendar_block.get_absolute_url }}">
-                  <strong>{{ calendar_block.start_time|time:"g:i" }}–{{ calendar_block.end_time|time:"g:i A" }}</strong></a><br>
-                {{ calendar_block.get_block_type_display }}
-                {% if show_professor %}<br>{{ calendar_block.schedule.professor }}{% endif %}
-                {% if calendar_block.course %}<br>{{ calendar_block.course.course_number }}-{{ calendar_block.course.section }}{% endif %}
-                {% if calendar_block.description and not hide_private_details or calendar_block.description and calendar_block.block_type != 'U' %}<br><small>{{ calendar_block.description|truncatechars:40 }}</small>{% endif %}
-                {% if calendar_block.series %}<br><small>Repeats weekly</small>{% endif %}
-                {% if show_queue_counts and calendar_block.block_type == 'O' %}
-                  <br>
-                  {% if perms.officeQueue.can_manage_queue and calendar_block.active_count and calendar_block.block_date >= today %}
-                    <a href="{% url 'my-queue' %}" class="calendar-queue-count">{{ calendar_block.active_count }} waiting</a>
-                  {% else %}
-                    <small class="calendar-queue-count">{{ calendar_block.active_count|default:0 }} waiting</small>
+            {% for item in day.items %}
+              {% with occurrence=item.occurrence %}
+                <div class="calendar-block{% if occurrence.is_cancelled %} calendar-block-cancelled{% endif %}{% if item.my_entry %} calendar-block-reserved{% endif %}">
+                  {% if item.my_entry %}
+                    <span class="badge text-bg-success mb-1">Reserved · #{{ item.my_entry.queue_position }} {{ item.my_entry.get_status_display }}</span><br>
                   {% endif %}
-                {% endif %}
-                {% if show_join and calendar_block.block_type == 'O' and not calendar_block.my_entry and calendar_block.block_date >= today %}
-                  <br><a href="{% url 'join-queue' calendar_block.pk %}" class="btn btn-sm btn-success mt-1"
-                         aria-label="Join the queue for {{ calendar_block.start_time|time:'g:i A' }} on {{ calendar_block.block_date|date:'l, F j' }}">Join queue</a>
-                {% endif %}
-              </div>
+                  {% if occurrence.is_cancelled %}
+                    <span class="badge text-bg-danger mb-1">Cancelled</span><br>
+                  {% elif occurrence.is_changed %}
+                    <span class="badge text-bg-info mb-1">Changed</span><br>
+                  {% endif %}
+                  <a href="{{ occurrence.get_absolute_url }}">
+                    <strong>{{ occurrence.start_time|time:"g:i" }}–{{ occurrence.end_time|time:"g:i A" }}</strong></a><br>
+                  {% if show_professor %}{{ occurrence.professor }}<br>{% endif %}
+                  {% if occurrence.office_hours.get_courses_display %}{{ occurrence.office_hours.get_courses_display }}<br>{% endif %}
+                  <small>{{ occurrence.location|truncatechars:40 }}</small>
+                  {% if show_queue_counts and not occurrence.is_cancelled %}
+                    <br>
+                    {% if perms.officeQueue.can_manage_queue and item.active_count and occurrence.is_upcoming %}
+                      <a href="{% url 'my-queue' %}" class="calendar-queue-count">{{ item.active_count }} waiting</a>
+                    {% else %}
+                      <small class="calendar-queue-count">{{ item.active_count|default:0 }} waiting</small>
+                    {% endif %}
+                  {% endif %}
+                  {% if show_join and not item.my_entry and occurrence.is_upcoming and not occurrence.is_cancelled %}
+                    <br><a href="{{ occurrence.get_join_url }}" class="btn btn-sm btn-success mt-1"
+                           aria-label="Join the queue for {{ occurrence.start_time|time:'g:i A' }} on {{ occurrence.date|date:'l, F j' }}">Join queue</a>
+                  {% endif %}
+                </div>
+              {% endwith %}
             {% empty %}
               {% if not day.in_range %}<span class="visually-hidden">Outside this schedule</span>{% endif %}
             {% endfor %}

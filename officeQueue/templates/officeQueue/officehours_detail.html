@@ -1,0 +1,56 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Office Hours: {{ office_hours.professor }} | Office Hours Queue{% endblock %}
+
+{% block sidebar %}
+  {{ block.super }}
+  {% if user.is_authenticated and office_hours.professor.user_id == user.id %}
+    {% if perms.officeQueue.change_officehours or perms.officeQueue.delete_officehours %}
+      <hr>
+      <ul class="sidebar-nav">
+        {% if perms.officeQueue.change_officehours %}
+          <li><a href="{% url 'office-hours-update' office_hours.pk %}">Edit office hours</a></li>
+        {% endif %}
+        {% if perms.officeQueue.change_schedule %}
+          <li><a href="{% url 'schedule-update' office_hours.schedule.pk %}">Edit schedule</a></li>
+        {% endif %}
+        {% if perms.officeQueue.delete_officehours %}
+          <li><a href="{% url 'office-hours-delete' office_hours.pk %}">Delete office hours</a></li>
+        {% endif %}
+      </ul>
+    {% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  <h1>Office hours: <a href="{{ office_hours.professor.get_absolute_url }}">{{ office_hours.professor }}</a></h1>
+
+  <p><strong>Courses:</strong>
+    {% for course in office_hours.courses.all %}
+      <a href="{{ course.get_absolute_url }}">{{ course }}</a>{% if not forloop.last %}, {% endif %}
+    {% empty %}
+      None listed
+    {% endfor %}
+  </p>
+  <p><strong>Location:</strong> {{ office_hours.location }}</p>
+  <p><strong>Runs:</strong> {{ office_hours.schedule.start_date|date:"n/j/Y" }} – {{ office_hours.schedule.end_date|date:"n/j/Y" }}</p>
+  <p>
+    <a href="{% url 'office-hours-calendar' office_hours.pk %}" class="btn btn-outline-primary">Calendar</a>
+    <a href="{% url 'office-hours-export-ics' office_hours.pk %}" class="btn btn-outline-secondary">Add to my calendar (.ics)</a>
+  </p>
+
+  <h2 class="h4 mt-4">Every week</h2>
+  {% include "officeQueue/includes/session_list.html" with office_hours=office_hours %}
+
+  <h2 class="h4 mt-4">Next two weeks</h2>
+  <ul>
+    {% for occurrence, waiting in upcoming %}
+      <li>
+        {% include "officeQueue/includes/occurrence_link.html" with occurrence=occurrence %}
+        <span class="text-muted">({{ occurrence.location }}; {{ waiting }} in queue)</span>
+      </li>
+    {% empty %}
+      <li>No sessions in the next two weeks.</li>
+    {% endfor %}
+  </ul>
+{% endblock %}

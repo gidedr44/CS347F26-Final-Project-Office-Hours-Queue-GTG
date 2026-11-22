@@ -1,0 +1,37 @@
+{% extends "base_generic.html" %}
+
+{% block title %}{% if office_hours %}Edit{% else %}Add{% endif %} Office Hours | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>{% if office_hours %}Edit office hours{% else %}Add office hours{% endif %}</h1>
+
+  {% if not form.fields.schedule.queryset.exists %}
+    <div class="alert alert-warning" role="alert">
+      You don't have any schedules yet.
+      {% if perms.officeQueue.add_schedule %}
+        <a href="{% url 'schedule-create' %}" class="alert-link">Create a schedule</a> first.
+      {% else %}
+        Ask an administrator to create one for you first.
+      {% endif %}
+    </div>
+  {% elif perms.officeQueue.add_schedule %}
+    <p><a href="{% url 'schedule-create' %}">Create a new schedule</a></p>
+  {% endif %}
+
+  {% url 'course-create' as course_create_url %}
+  {% if not form.fields.courses.queryset.exists %}
+    <div class="alert alert-info" role="alert">
+      You don't have any courses yet. You can save these office hours now and link courses later, or
+      <a href="{{ course_create_url }}?next={{ request.get_full_path|urlencode }}" class="alert-link">add a course</a> first.
+    </div>
+  {% else %}
+    <p><a href="{{ course_create_url }}?next={{ request.get_full_path|urlencode }}">Add a course</a></p>
+  {% endif %}
+
+  <form action="" method="post" class="form-narrow">
+    {% csrf_token %}
+    {% include "officeQueue/includes/form_fields.html" with form=form %}
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a href="{% if office_hours %}{{ office_hours.get_absolute_url }}{% else %}{% url 'my-office-hours' %}{% endif %}" class="btn btn-link">Cancel</a>
+  </form>
+{% endblock %}

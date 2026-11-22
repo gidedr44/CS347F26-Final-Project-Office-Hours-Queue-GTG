@@ -23,27 +23,25 @@
 
       <h2>Office hours calendars</h2>
       <ul>
-        {% for schedule in account.schedules.all %}
+        {% for office_hours in account.office_hours.all %}
           <li>
-            <a href="{% url 'schedule-calendar' schedule.pk %}">{{ schedule.schedule_name }}</a>
-            ({{ schedule.start_date|date:"n/j/Y" }} – {{ schedule.end_date|date:"n/j/Y" }})
+            <a href="{% url 'office-hours-calendar' office_hours.pk %}">{{ office_hours.get_courses_display|default:"Office hours" }}</a>
+            ({{ office_hours.schedule.name }}, {{ office_hours.location }})
           </li>
         {% empty %}
-          <li>No schedules yet.</li>
+          <li>No office hours yet.</li>
         {% endfor %}
       </ul>
 
       <h2>Upcoming office hours</h2>
       <ul>
-        {% for block in upcoming_blocks %}
+        {% for occurrence in upcoming_occurrences %}
           <li>
-            <a href="{{ block.get_absolute_url }}">
-              {{ block.block_date|date:"l, n/j/Y" }}, {{ block.start_time|time:"g:i A" }} – {{ block.end_time|time:"g:i A" }}
-            </a>
-            {% if block.course %}({{ block.course.course_number }}){% endif %}
+            {% include "officeQueue/includes/occurrence_link.html" with occurrence=occurrence %}
+            ({% if occurrence.office_hours.get_courses_display %}{{ occurrence.office_hours.get_courses_display }}, {% endif %}{{ occurrence.location }})
           </li>
         {% empty %}
-          <li>No upcoming office hours.</li>
+          <li>No office hours in the next two weeks.</li>
         {% endfor %}
       </ul>
     </div>
@@ -57,9 +55,8 @@
       <ul>
         {% for entry in queue_entries %}
           <li>
-            <a href="{{ entry.block.get_absolute_url }}">
-              {{ entry.block.professor }}, {{ entry.block.block_date|date:"n/j/Y" }} {{ entry.block.start_time|time:"g:i A" }}
-            </a>
+            {{ entry.office_hours.professor }}:
+            {% include "officeQueue/includes/occurrence_link.html" with occurrence=entry.occurrence %}
             (#{{ entry.queue_position }}, {{ entry.get_status_display }})
           </li>
         {% empty %}
