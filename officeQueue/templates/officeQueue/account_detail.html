@@ -21,6 +21,18 @@
         {% endfor %}
       </ul>
 
+      <h2>Office hours calendars</h2>
+      <ul>
+        {% for office_hours in account.office_hours.all %}
+          <li>
+            <a href="{% url 'office-hours-calendar' office_hours.pk %}">{{ office_hours.get_courses_display|default:"Office hours" }}</a>
+            ({{ office_hours.schedule.name }}, {{ office_hours.location }})
+          </li>
+        {% empty %}
+          <li>No office hours yet.</li>
+        {% endfor %}
+      </ul>
+
       <h2>Upcoming office hours</h2>
       <ul>
         {% for occurrence in upcoming_occurrences %}

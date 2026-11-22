@@ -31,6 +31,7 @@
             <th scope="col">Location</th>
             <th scope="col">Every week</th>
             <th scope="col">In queue</th>
+            <th scope="col"><span class="visually-hidden">Calendar</span></th>
           </tr>
         </thead>
         <tbody>
@@ -41,6 +42,7 @@
               <td>{{ office_hours.location }}</td>
               <td>{{ office_hours.schedule.get_sessions_display|default:"No sessions" }}</td>
               <td>{{ office_hours.active_count }}</td>
+              <td><a href="{% url 'office-hours-calendar' office_hours.pk %}" class="btn btn-sm btn-outline-secondary">Calendar</a></td>
             </tr>
           {% endfor %}
         </tbody>
@@ -56,42 +58,12 @@
   {% endif %}
 {% endblock %}
 
-{# The schedules go after the pagination links, so those stay right under the office hours they page through. #}
+{# These links go after the pagination links, so those stay right under the office hours they page through. #}
 {% block pagination %}
   {{ block.super }}
-
-  <h2 class="h4 mt-5">My schedules</h2>
-  {% if schedules %}
-    <div class="table-responsive">
-      <table class="table align-middle">
-        <thead>
-          <tr>
-            <th scope="col">Schedule</th>
-            <th scope="col">Weekly sessions</th>
-            <th scope="col">Used by</th>
-            <th scope="col"><span class="visually-hidden">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for schedule in schedules %}
-            <tr>
-              <td>{{ schedule }}</td>
-              <td>{{ schedule.get_sessions_display|default:"No sessions" }}</td>
-              <td>{{ schedule.office_hours_count }} office hours</td>
-              <td>
-                {% if perms.officeQueue.change_schedule %}<a href="{% url 'schedule-update' schedule.pk %}">Edit</a>{% endif %}
-                {% if perms.officeQueue.delete_schedule %}<a href="{% url 'schedule-delete' schedule.pk %}" class="ms-2">Delete</a>{% endif %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% else %}
-    <p>You have no schedules yet.</p>
-  {% endif %}
-  <p>
-    {% if perms.officeQueue.add_schedule %}<a href="{% url 'schedule-create' %}">Create a schedule</a> ·{% endif %}
+  <p class="mt-4">
+    <a href="{% url 'my-schedules' %}">My schedules</a> ·
+    <a href="{% url 'my-calendar' %}">My calendar</a> ·
     <a href="{% url 'course-create' %}?next={{ request.get_full_path|urlencode }}">Add a course</a>
   </p>
 {% endblock %}

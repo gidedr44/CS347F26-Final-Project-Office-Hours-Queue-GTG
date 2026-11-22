@@ -1,18 +1,24 @@
+import datetime
+import json
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin, UserPassesTestMixin
 from django.db import transaction
 from django.db.models import Count, Max, OuterRef, Prefetch, Subquery
 from django.db.models.functions import Coalesce
-from django.http import Http404, HttpResponseRedirect
+from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _, ngettext
 from django.views import generic
 
-from .forms import (CourseForm, JoinQueueForm, OfficeHoursCourseFilterForm, OfficeHoursForm,
-                    QueueEntryStatusForm, ScheduleForm, ScheduleSessionFormSet, SessionOverrideForm)
+from . import schedule_io
+from .forms import (CourseForm, IcsImportForm, JoinQueueForm, OfficeHoursCourseFilterForm, OfficeHoursForm,
+                    QueueEntryStatusForm, ScheduleForm, ScheduleImportForm, ScheduleSessionFormSet,
+                    SessionOverrideForm)
 from .models import (UserAccounts, Course, Schedule, OfficeHours, OfficeHourQueue, SessionOccurrence,
                      SessionOverride)
 
@@ -229,7 +235,7 @@ class ProfessorRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
 
 
 class MyOfficeHoursView(ProfessorRequiredMixin, generic.ListView):
-    """A professor's own office hours, optionally filtered to one course, and their schedules."""
+    """A professor's own office hours, optionally filtered to one course."""
     model = OfficeHours
     context_object_name = 'office_hours_list'
     template_name = 'officeQueue/my_office_hours.html'
@@ -253,11 +259,6 @@ class MyOfficeHoursView(ProfessorRequiredMixin, generic.ListView):
         context = super().get_context_data(**kwargs)
         context['filter_form'] = self.filter_form
         context['is_filtered'] = bool(self.request.GET.get('course'))
-        context['schedules'] = (Schedule.objects
-                                .filter(professor=_profile_for(self.request.user))
-                                .prefetch_related('sessions')
-                                .annotate(office_hours_count=Count('office_hours'))
-                                .order_by('-start_date', 'name'))
         return context
 
 
@@ -273,9 +274,11 @@ def join_queue(request, pk, session_pk, date):
         form = JoinQueueForm(request.POST, occurrence=occurrence, student=student)
         if form.is_valid():
             last = occurrence.queue_entries.aggregate(Max('queue_position'))['queue_position__max']
+            # Queue entries keep the regular date, even when this one meeting was moved.
             OfficeHourQueue.objects.create(
-                office_hours=occurrence.office_hours, session=occurrence.session, session_date=occurrence.date,
-                student=student, question=form.cleaned_data['question'], queue_position=(last or 0) + 1)
+                office_hours=occurrence.office_hours, session=occurrence.session,
+                session_date=occurrence.scheduled_date, student=student,
+                question=form.cleaned_data['question'], queue_position=(last or 0) + 1)
             return HttpResponseRedirect(reverse('my-reservations'))
     else:
         form = JoinQueueForm(occurrence=occurrence, student=student)
@@ -318,8 +321,17 @@ class ScheduleSessionsMixin:
     form_class = ScheduleForm
 
     def get_session_formset(self):
-        data = self.request.POST if self.request.method == 'POST' else None
-        return ScheduleSessionFormSet(data, instance=self.object, prefix='sessions')
+        if self.request.method == 'POST':
+            return ScheduleSessionFormSet(self.request.POST, instance=self.object, prefix='sessions')
+        # ?weekday=N (0 = Monday), e.g. from a day's + button on the calendar, starts a new row on that day.
+        weekday = self.request.GET.get('weekday', '')
+        if weekday not in [str(day) for day in range(7)]:
+            return ScheduleSessionFormSet(instance=self.object, prefix='sessions')
+        formset = ScheduleSessionFormSet(instance=self.object, prefix='sessions',
+                                         initial=[{'day_of_week': int(weekday)}])
+        if formset.initial_form_count():
+            formset.extra = 1  # a blank row after the saved sessions, for the initial day to go in
+        return formset
 
     def get_context_data(self, **kwargs):
         if 'session_formset' not in kwargs:
@@ -375,7 +387,7 @@ class ScheduleUpdate(PermissionRequiredMixin, OwnedByProfessorMixin, ScheduleSes
     permission_required = 'officeQueue.change_schedule'
 
     def get_success_url(self):
-        return reverse('my-office-hours')
+        return reverse('my-schedules')
 
 
 class ScheduleDelete(PermissionRequiredMixin, OwnedByProfessorMixin, generic.DeleteView):
@@ -383,7 +395,7 @@ class ScheduleDelete(PermissionRequiredMixin, OwnedByProfessorMixin, generic.Del
     permission_required = 'officeQueue.delete_schedule'
 
     def get_success_url(self):
-        return reverse('my-office-hours')
+        return reverse('my-schedules')
 
 
 class ProfessorFormKwargsMixin:
@@ -469,3 +481,300 @@ class ProfileStudentUpdate(generic.UpdateView):
 class ProfileProfessorUpdate(generic.UpdateView):
     model = UserAccounts
     fields = ['name', 'university_id', 'department']
+
+
+# --- Schedules: list, weekly calendars, import/export ----------------------
+#
+# Who can do what:
+#   - Admins (superusers) can see, export and import every schedule.
+#   - A professor can edit, export and import their own schedules.
+#   - Any logged-in user can view any office hours' calendar and download it as .ics,
+#     and students see their own reservations highlighted on it.
+
+class ProfessorOrAdminMixin(ProfessorRequiredMixin):
+    """Only logged-in professors and admins; anyone else gets a 403 (or the login page if logged out)."""
+
+    def test_func(self):
+        return self.request.user.is_superuser or super().test_func()
+
+
+def _visible_schedules(user):
+    """Every schedule for admins; otherwise the professor's own."""
+    schedules = Schedule.objects.select_related('professor')
+    if user.is_superuser:
+        return schedules
+    return schedules.filter(professor=_profile_for(user))
+
+
+class MyScheduleListView(ProfessorOrAdminMixin, generic.ListView):
+    """A professor's schedules (every schedule, for admins), with edit and import/export links."""
+    model = Schedule
+    context_object_name = 'schedules'
+    template_name = 'officeQueue/my_schedules.html'
+    paginate_by = 10
+
+    def get_queryset(self):
+        return (_visible_schedules(self.request.user)
+                .prefetch_related('sessions')
+                .annotate(office_hours_count=Count('office_hours', distinct=True),
+                          change_count=Count('sessions__overrides', distinct=True))
+                .order_by('-start_date', 'name'))
+
+
+def _week_start(day):
+    """The Sunday on or before `day` (weeks run Sunday to Saturday, like the design sketch)."""
+    return day - datetime.timedelta(days=(day.weekday() + 1) % 7)
+
+
+def _week_from_request(request, default):
+    try:
+        return _week_start(datetime.date.fromisoformat(request.GET['week']))
+    except (KeyError, ValueError):
+        return _week_start(default)
+
+
+def _week_range(week_start):
+    return week_start, week_start + datetime.timedelta(days=6)
+
+
+def _week_context(week_start, items, first_day=None, last_day=None):
+    """Template context for a Sunday-to-Saturday grid.
+
+    `items` are dicts with an `occurrence` (already limited to the week), and optionally the
+    student's `my_entry` and the owner's `active_count`.
+    """
+    today = timezone.localdate()
+    days = [week_start + datetime.timedelta(days=i) for i in range(7)]
+    items_by_day = {day: [] for day in days}
+    for item in sorted(items, key=lambda item: (item['occurrence'].date, item['occurrence'].start_time)):
+        items_by_day[item['occurrence'].date].append(item)
+    return {
+        'today': today,
+        'week_days': [{'date': day, 'items': items_by_day[day], 'is_today': day == today, 'weekday': day.weekday(),
+                       'in_range': (first_day is None or day >= first_day) and (last_day is None or day <= last_day)}
+                      for day in days],
+        'week_start': days[0],
+        'week_end': days[-1],
+        'previous_week': days[0] - datetime.timedelta(days=7),
+        'next_week': days[0] + datetime.timedelta(days=7),
+        'this_week': _week_start(today),
+        'has_previous': first_day is None or days[0] > first_day,
+        'has_next': last_day is None or days[-1] < last_day,
+        'week_meeting_count': len(items),
+    }
+
+
+def _occurrence_key(occurrence):
+    return occurrence.office_hours.pk, occurrence.session.pk, occurrence.scheduled_date
+
+
+def _active_counts(office_hours_ids):
+    """Waiting or in-progress students per meeting, keyed like _occurrence_key."""
+    rows = (OfficeHourQueue.objects
+            .filter(office_hours__in=office_hours_ids, status__in=OfficeHourQueue.ACTIVE_STATUSES)
+            .order_by().values('office_hours', 'session', 'session_date').annotate(count=Count('pk')))
+    return {(row['office_hours'], row['session'], row['session_date']): row['count'] for row in rows}
+
+
+class OfficeHoursCalendarView(LoginRequiredMixin, generic.DetailView):
+    """One week of some office hours as a Sunday-to-Saturday grid. ?week=YYYY-MM-DD picks the week.
+
+    The owner (and admins) also see how many students are waiting at each meeting, and the owner
+    gets a + on each upcoming day to add a weekly session on that day. Students' own reservations
+    are highlighted, and they can join a queue right from the calendar.
+    """
+    context_object_name = 'office_hours'
+    template_name = 'officeQueue/officehours_calendar.html'
+
+    def get_queryset(self):
+        return _office_hours_with_sessions()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        office_hours, schedule = self.object, self.object.schedule
+        user, profile = self.request.user, _profile_for(self.request.user)
+        is_owner = profile is not None and office_hours.professor_id == profile.pk
+        can_edit = is_owner or user.is_superuser
+        today = timezone.localdate()
+        # Default to this week while the schedule is running, otherwise its first week.
+        default = today if schedule.start_date <= today <= schedule.end_date else schedule.start_date
+        week_start = _week_from_request(self.request, default)
+
+        items = [{'occurrence': occurrence} for occurrence in office_hours.occurrences(*_week_range(week_start))]
+        if can_edit:
+            counts = _active_counts([office_hours.pk])
+            for item in items:
+                item['active_count'] = counts.get(_occurrence_key(item['occurrence']), 0)
+        if profile is not None:
+            mine = {(entry.office_hours_id, entry.session_id, entry.session_date): entry
+                    for entry in profile.queue_entries.filter(office_hours=office_hours)
+                    .exclude(status=OfficeHourQueue.Status.CANCELLED)}
+            for item in items:
+                item['my_entry'] = mine.get(_occurrence_key(item['occurrence']))
+
+        context.update(_week_context(week_start, items, schedule.start_date, schedule.end_date))
+        context['can_edit'] = can_edit
+        context['show_queue_counts'] = can_edit
+        if is_owner and user.has_perm('officeQueue.change_schedule'):
+            context['add_session_url'] = reverse('schedule-update', args=[schedule.pk]) + '?'
+        context['show_join'] = profile is not None and profile.is_student
+        return context
+
+
+class MyCalendarView(LoginRequiredMixin, generic.TemplateView):
+    """Everyone's own weekly calendar, shown even when it's empty.
+
+    Professors see every meeting of all of their office hours; students see the meetings
+    they've reserved, across all of their professors.
+    """
+    template_name = 'officeQueue/my_calendar.html'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        week_start = _week_from_request(self.request, timezone.localdate())
+        week = _week_range(week_start)
+        profile = _profile_for(self.request.user)
+        is_professor = profile is not None and profile.is_professor
+
+        if is_professor:
+            office_hours_list = list(_office_hours_with_sessions().filter(professor=profile))
+            counts = _active_counts([office_hours.pk for office_hours in office_hours_list])
+            items = [{'occurrence': occurrence, 'active_count': counts.get(_occurrence_key(occurrence), 0)}
+                     for office_hours in office_hours_list for occurrence in office_hours.occurrences(*week)]
+            context['has_schedules'] = profile.schedules.exists()
+            context['has_office_hours'] = bool(office_hours_list)
+            context['show_queue_counts'] = True
+        elif profile is not None:
+            entries = (profile.queue_entries.with_occurrence_date()
+                       .filter(occurrence_date__range=week)
+                       .exclude(status=OfficeHourQueue.Status.CANCELLED)
+                       .select_related('office_hours__professor', 'session')
+                       .prefetch_related('office_hours__courses', 'session__overrides'))
+            items = [{'occurrence': entry.occurrence, 'my_entry': entry} for entry in entries]
+        else:
+            items = []
+
+        context.update(_week_context(week_start, items))
+        context['is_professor'] = is_professor
+        # Students see whose office hours each meeting is; a professor's are all their own.
+        context['show_professor'] = not is_professor
+        return context
+
+
+class ScheduleExportJSON(ProfessorOrAdminMixin, generic.DetailView):
+    """Download a schedule, its sessions and its date changes as a .json file Import can read back."""
+
+    def get_queryset(self):
+        return _visible_schedules(self.request.user)
+
+    def render_to_response(self, context, **response_kwargs):
+        response = JsonResponse(schedule_io.export_schedule(self.object), json_dumps_params={'indent': 2})
+        response['Content-Disposition'] = (
+            f'attachment; filename="{schedule_io.export_filename(self.object.name, "json")}"')
+        return response
+
+
+class OfficeHoursExportICS(LoginRequiredMixin, generic.DetailView):
+    """Download every meeting of some office hours as an .ics file for a calendar app."""
+
+    def get_queryset(self):
+        return _office_hours_with_sessions()
+
+    def render_to_response(self, context, **response_kwargs):
+        response = HttpResponse(schedule_io.export_ics(self.object, host=self.request.get_host()),
+                                content_type='text/calendar; charset=utf-8')
+        name = f'office hours {self.object.professor.name} {self.object.schedule.name}'
+        response['Content-Disposition'] = f'attachment; filename="{schedule_io.export_filename(name, "ics")}"'
+        return response
+
+
+IMPORT_SESSION_KEY = 'schedule_import'
+
+
+class ScheduleImport(PermissionRequiredMixin, ProfessorOrAdminMixin, generic.FormView):
+    """Step 1 of 2: upload a schedule .json file. The checked data waits for the preview page."""
+    permission_required = 'officeQueue.add_schedule'
+    form_class = ScheduleImportForm
+    template_name = 'officeQueue/schedule_import.html'
+
+    def form_valid(self, form):
+        self.request.session[IMPORT_SESSION_KEY] = {
+            'data': schedule_io.to_session(form.import_data),
+            'name': form.cleaned_data.get('name', ''),
+            'filename': form.cleaned_data['file'].name,
+            'notes': form.notes,
+        }
+        return HttpResponseRedirect(reverse('schedule-import-preview'))
+
+
+class ScheduleImportICS(ScheduleImport):
+    """Upload a calendar (.ics) file, e.g. from Google Calendar; then the same preview as JSON."""
+    form_class = IcsImportForm
+    template_name = 'officeQueue/schedule_import_ics.html'
+
+
+class ScheduleImportPreview(PermissionRequiredMixin, ProfessorOrAdminMixin, generic.TemplateView):
+    """Step 2 of 2: show what the uploaded file will create, then Import or Cancel."""
+    permission_required = 'officeQueue.add_schedule'
+    template_name = 'officeQueue/schedule_import_preview.html'
+    MAX_ROWS = 15
+
+    def _pending(self):
+        stored = self.request.session.get(IMPORT_SESSION_KEY)
+        if not stored:
+            return None
+        return stored, schedule_io.from_session(stored['data'])
+
+    def get(self, request, *args, **kwargs):
+        pending = self._pending()
+        if pending is None:
+            return HttpResponseRedirect(reverse('schedule-import'))
+        stored, data = pending
+        summary = schedule_io.summarize(data)
+        context = self.get_context_data(
+            schedule=data['schedule'],
+            name=stored['name'] or data['schedule']['name'],
+            filename=stored['filename'],
+            notes=stored.get('notes', []),
+            summary=summary,
+            change_rows=summary['changes'][:self.MAX_ROWS],
+            more_rows=max(0, len(summary['changes']) - self.MAX_ROWS),
+        )
+        return self.render_to_response(context)
+
+    def post(self, request, *args, **kwargs):
+        if 'cancel' in request.POST:
+            request.session.pop(IMPORT_SESSION_KEY, None)
+            messages.info(request, _('Import cancelled. Nothing was saved.'))
+            return HttpResponseRedirect(reverse('my-schedules'))
+        pending = self._pending()
+        if pending is None:
+            return HttpResponseRedirect(reverse('schedule-import'))
+        stored, data = pending
+        schedule = schedule_io.import_schedule(data, _profile_for(request.user), name=stored['name'])
+        request.session.pop(IMPORT_SESSION_KEY, None)
+        count = len(data['sessions'])
+        messages.success(request, ngettext(
+            'Imported "%(name)s" with %(count)d weekly session. Now choose its courses and location.',
+            'Imported "%(name)s" with %(count)d weekly sessions. Now choose its courses and location.',
+            count) % {'name': schedule.name, 'count': count})
+        # Students only see a schedule once office hours (courses and a location) use it.
+        return HttpResponseRedirect(f"{reverse('office-hours-create')}?schedule={schedule.pk}")
+
+
+class ScheduleHelpView(LoginRequiredMixin, generic.TemplateView):
+    """How to export, import and share schedules, with the file format explained."""
+    template_name = 'officeQueue/schedule_help.html'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['example_json'] = json.dumps(schedule_io.example_schedule(timezone.localdate()), indent=2)
+        return context
+
+
+@login_required
+def schedule_example_json(request):
+    """Download an example schedule file that any professor can import as-is."""
+    response = JsonResponse(schedule_io.example_schedule(timezone.localdate()), json_dumps_params={'indent': 2})
+    response['Content-Disposition'] = 'attachment; filename="example-office-hours.json"'
+    return response

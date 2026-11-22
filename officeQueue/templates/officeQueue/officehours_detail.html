@@ -34,6 +34,10 @@
   </p>
   <p><strong>Location:</strong> {{ office_hours.location }}</p>
   <p><strong>Runs:</strong> {{ office_hours.schedule.start_date|date:"n/j/Y" }} – {{ office_hours.schedule.end_date|date:"n/j/Y" }}</p>
+  <p>
+    <a href="{% url 'office-hours-calendar' office_hours.pk %}" class="btn btn-outline-primary">Calendar</a>
+    <a href="{% url 'office-hours-export-ics' office_hours.pk %}" class="btn btn-outline-secondary">Add to my calendar (.ics)</a>
+  </p>
 
   <h2 class="h4 mt-4">Every week</h2>
   {% include "officeQueue/includes/session_list.html" with office_hours=office_hours %}

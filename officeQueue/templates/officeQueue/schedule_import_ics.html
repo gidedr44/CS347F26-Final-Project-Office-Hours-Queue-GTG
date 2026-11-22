@@ -1,0 +1,33 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Import from Google Calendar | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>Import from Google Calendar</h1>
+  <p>
+    Turn events from Google Calendar, Apple Calendar or Outlook into a new schedule.
+    Events that repeat at the same time each week (like office hours every Monday and Wednesday)
+    become weekly sessions; weeks they were skipped become cancelled dates, and a single week moved
+    to another time becomes a one-date change. One-time events are left out.
+    You'll see a preview before anything is saved.
+  </p>
+
+  <details class="mb-3">
+    <summary>How to get an .ics file from Google Calendar</summary>
+    <ol class="mt-2">
+      <li>On a computer, open Google Calendar and click the gear icon, then <strong>Settings</strong>.</li>
+      <li>Choose <strong>Import &amp; export</strong> on the left, then <strong>Export</strong>. A .zip file downloads.</li>
+      <li>Open the .zip. It has one <code>.ics</code> file per calendar; pick the one with your office hours.</li>
+    </ol>
+    <p class="mb-0">Tip: put your office hours in their own Google calendar, or give them a common word in the title (like "Office hours") so you can filter by it below.</p>
+  </details>
+
+  <form action="" method="post" enctype="multipart/form-data" class="form-narrow">
+    {% csrf_token %}
+    {% include "officeQueue/includes/form_fields.html" with form=form %}
+    <button type="submit" class="btn btn-primary">Preview import</button>
+    <a href="{% url 'my-schedules' %}" class="btn btn-link">Cancel</a>
+  </form>
+
+  <p class="mt-4"><a href="{% url 'schedule-import' %}">Import a JSON file from this site instead</a></p>
+{% endblock %}

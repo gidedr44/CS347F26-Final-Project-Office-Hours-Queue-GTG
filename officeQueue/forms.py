@@ -1,8 +1,11 @@
+import datetime
+
 from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from . import schedule_io
 from .models import (Course, OfficeHourQueue, OfficeHours, Schedule, ScheduleSession, SessionOverride,
                      UserAccounts)
 
@@ -227,3 +230,80 @@ class OfficeHoursCourseFilterForm(BootstrapFormMixin, forms.Form):
         if self.is_valid() and self.cleaned_data['course']:
             return office_hours.filter(courses=self.cleaned_data['course'])
         return office_hours
+
+
+class ScheduleImportForm(BootstrapFormMixin, forms.Form):
+    """Upload a schedule .json file (made by Export) to create a new schedule from it."""
+    file = forms.FileField(
+        label=_('Schedule file'),
+        widget=forms.ClearableFileInput(attrs={'accept': '.json,application/json'}),
+        help_text=_('A .json file from the "Export JSON" button on this site.'))
+    name = forms.CharField(
+        label=_('New schedule name'), max_length=200, required=False,
+        help_text=_("Optional. Leave blank to keep the name that's in the file."))
+
+    def __init__(self, *args, **kwargs):
+        self.import_data = None
+        self.notes = []
+        super().__init__(*args, **kwargs)
+
+    def clean_name(self):
+        return self.cleaned_data['name'].strip()
+
+    def clean_file(self):
+        uploaded = self.cleaned_data['file']
+        try:
+            self.import_data = schedule_io.validate_schedule_data(schedule_io.parse_upload(uploaded))
+        except schedule_io.ScheduleImportError as e:
+            raise ValidationError(e.errors)
+        return uploaded
+
+
+class IcsImportForm(BootstrapFormMixin, forms.Form):
+    """Upload a calendar (.ics) file, e.g. exported from Google Calendar, to create a schedule."""
+    MAX_DAYS = schedule_io.MAX_ICS_DAYS
+
+    file = forms.FileField(
+        label=_('Calendar file'),
+        widget=forms.ClearableFileInput(attrs={'accept': '.ics,text/calendar'}),
+        help_text=_('An .ics file from Google Calendar, Apple Calendar or Outlook.'))
+    name = forms.CharField(
+        label=_('New schedule name'), max_length=200, initial=_('Imported from Google Calendar'))
+    start_date = forms.DateField(
+        label=_('From'), widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+        help_text=_('Only events on or after this date are imported.'))
+    end_date = forms.DateField(
+        label=_('To'), widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+        help_text=_('Only events on or before this date. The new schedule runs from the first '
+                    'imported meeting to the last.'))
+    keyword = forms.CharField(
+        label=_('Only events whose title contains'), max_length=100, required=False,
+        help_text=_('Optional, e.g. "office hours". Leave blank to look at every timed event in the range.'))
+
+    def __init__(self, *args, **kwargs):
+        self.import_data, self.notes = None, []
+        super().__init__(*args, **kwargs)
+        today = timezone.localdate()
+        self.fields['start_date'].initial = today
+        self.fields['end_date'].initial = today + datetime.timedelta(weeks=16)
+
+    def clean_name(self):
+        return self.cleaned_data['name'].strip()
+
+    def clean(self):
+        cleaned_data = super().clean()
+        start, end = cleaned_data.get('start_date'), cleaned_data.get('end_date')
+        if start and end:
+            if end < start:
+                self.add_error('end_date', _('The end date must be on or after the start date.'))
+            elif (end - start).days > self.MAX_DAYS:
+                self.add_error('end_date', _('Choose a range of a year or less.'))
+        if self.errors or not cleaned_data.get('file'):
+            return cleaned_data
+        try:
+            self.import_data, self.notes = schedule_io.ics_to_import_data(
+                cleaned_data['file'], name=cleaned_data['name'], start_date=start, end_date=end,
+                keyword=cleaned_data.get('keyword', ''))
+        except schedule_io.ScheduleImportError as e:
+            self.add_error('file', e.errors)
+        return cleaned_data

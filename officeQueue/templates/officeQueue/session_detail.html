@@ -30,7 +30,10 @@
   <p><strong>Time:</strong> {{ occurrence.start_time|time:"g:i A" }} – {{ occurrence.end_time|time:"g:i A" }}</p>
   <p><strong>Location:</strong> {{ occurrence.location }}</p>
   <p><strong>Courses:</strong> {{ occurrence.office_hours.get_courses_display|default:"None listed" }}</p>
-  <p><a href="{{ occurrence.office_hours.get_absolute_url }}">All dates for these office hours</a></p>
+  <p>
+    <a href="{{ occurrence.office_hours.get_absolute_url }}">All dates for these office hours</a> ·
+    <a href="{% url 'office-hours-calendar' occurrence.office_hours.pk %}?week={{ occurrence.date|date:'Y-m-d' }}">See this week on the calendar</a>
+  </p>
 
   {% if occurrence.is_upcoming and not occurrence.is_cancelled and not user.profile.is_professor %}
     <p><a href="{{ occurrence.get_join_url }}" class="btn btn-primary">Join the queue</a></p>

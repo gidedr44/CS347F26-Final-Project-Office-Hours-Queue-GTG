@@ -1,0 +1,79 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Preview Import | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>Preview import</h1>
+  <p>
+    Step 2 of 2. This is what <code>{{ filename }}</code> will create. Nothing has been saved yet.
+  </p>
+
+  {% if notes %}
+    <div class="alert alert-secondary" style="max-width: 40rem;">
+      <strong>Left out:</strong>
+      <ul class="mb-0">{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>
+    </div>
+  {% endif %}
+
+  <div class="card mb-4" style="max-width: 40rem;">
+    <div class="card-body">
+      <h2 class="h5 card-title">{{ name }}</h2>
+      <dl class="row mb-0">
+        <dt class="col-sm-4">Schedule dates</dt>
+        <dd class="col-sm-8">{{ schedule.start_date|date:"M j, Y" }} – {{ schedule.end_date|date:"M j, Y" }}</dd>
+
+        <dt class="col-sm-4">Every week</dt>
+        <dd class="col-sm-8">
+          {% for session in summary.sessions %}
+            {{ session.label }}{% if session.location %} <span class="text-muted">({{ session.location }})</span>{% endif %}{% if not forloop.last %}<br>{% endif %}
+          {% endfor %}
+        </dd>
+
+        <dt class="col-sm-4">Meetings</dt>
+        <dd class="col-sm-8">{{ summary.meeting_count }}</dd>
+
+        <dt class="col-sm-4">Date changes</dt>
+        <dd class="col-sm-8">
+          {% if summary.changes %}
+            {{ summary.cancelled_count }} cancelled, {{ summary.moved_count }} moved or changed
+          {% else %}
+            None
+          {% endif %}
+        </dd>
+      </dl>
+    </div>
+  </div>
+
+  {% if change_rows %}
+    <div class="table-responsive">
+      <table class="table table-sm">
+        <caption>{% if more_rows %}The first {{ change_rows|length }} of {{ summary.changes|length }} date changes.{% else %}All date changes.{% endif %}</caption>
+        <thead>
+          <tr><th scope="col">Session</th><th scope="col">Regular date</th><th scope="col">Change</th></tr>
+        </thead>
+        <tbody>
+          {% for change in change_rows %}
+            <tr>
+              <td>{{ change.session_label }}</td>
+              <td>{{ change.original_date|date:"D, n/j/Y" }}</td>
+              <td>
+                {% if change.is_cancelled %}
+                  Cancelled
+                {% else %}
+                  {{ change.date|date:"D, n/j" }}, {{ change.start_time|time:"g:i A" }} – {{ change.end_time|time:"g:i A" }}{% if change.location %}, {{ change.location }}{% endif %}
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  <p>After importing, you'll choose the courses and location for these office hours.</p>
+  <form method="post" class="d-flex gap-2">
+    {% csrf_token %}
+    <button type="submit" name="confirm" class="btn btn-primary">Import schedule</button>
+    <button type="submit" name="cancel" class="btn btn-outline-secondary">Cancel</button>
+  </form>
+{% endblock %}

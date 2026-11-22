@@ -4,6 +4,7 @@
 
 {% block content %}
   <h1>My Reservations</h1>
+  <p><a href="{% url 'my-calendar' %}" class="btn btn-outline-primary">View on my calendar</a></p>
 
   {% if queue_entries %}
     <p>You have {{ page_obj.paginator.count }} upcoming reservation{{ page_obj.paginator.count|pluralize }}.</p>

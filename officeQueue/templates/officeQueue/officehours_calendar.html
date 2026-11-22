@@ -1,0 +1,35 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Office Hours Calendar: {{ office_hours.professor }} | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>Office hours: <a href="{{ office_hours.professor.get_absolute_url }}">{{ office_hours.professor }}</a></h1>
+  <p class="text-muted">
+    {% if office_hours.get_courses_display %}{{ office_hours.get_courses_display }} · {% endif %}
+    {{ office_hours.location }} ·
+    {{ office_hours.schedule.start_date|date:"M j, Y" }} – {{ office_hours.schedule.end_date|date:"M j, Y" }}
+  </p>
+
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    <a href="{{ office_hours.get_absolute_url }}" class="btn btn-outline-secondary">Details</a>
+    <a href="{% url 'office-hours-export-ics' office_hours.pk %}" class="btn btn-outline-secondary">Add to my calendar (.ics)</a>
+    {% if can_edit %}
+      {% if perms.officeQueue.change_schedule and office_hours.schedule.professor.user_id == user.id %}
+        <a href="{% url 'schedule-update' office_hours.schedule.pk %}" class="btn btn-outline-primary">Edit weekly sessions</a>
+      {% endif %}
+      <a href="{% url 'schedule-export-json' office_hours.schedule.pk %}" class="btn btn-outline-secondary">Export schedule (JSON)</a>
+      <a href="{% url 'my-calendar' %}" class="btn btn-link">My calendar</a>
+    {% else %}
+      <a href="{% url 'my-calendar' %}" class="btn btn-link">My reserved office hours</a>
+    {% endif %}
+  </div>
+
+  {% if not can_edit %}
+    <p>
+      Click a meeting for details, or join its queue.
+      Your reservations are marked <span class="badge text-bg-success">Reserved</span>.
+    </p>
+  {% endif %}
+
+  {% include "officeQueue/includes/week_grid.html" with show_professor=False %}
+{% endblock %}
