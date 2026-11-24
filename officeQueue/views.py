@@ -503,10 +503,6 @@ class ProfileStudentUpdate(LoginRequiredMixin, generic.UpdateView):
             messages.success(self.request, _('Deleted %(count)d blocks from this series.') % {'count': count})
         return HttpResponseRedirect(self.get_success_url())
 
-    def get_success_url(self):
-        messages.success(self.request, _('Added %(course)s.') % {'course': self.object})
-        return self.get_next_url() or self.object.get_absolute_url()
-
 
 class ProfileStudentUpdate(LoginRequiredMixin, generic.UpdateView):
     """Allow a student to edit their own profile."""
