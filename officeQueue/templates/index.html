@@ -4,9 +4,12 @@
   <h1>Office Hours Queue Home</h1>
   <p>
     Welcome to the Office Hours Queue, a website developed by
-    <em>(Enter Names Here)</em>!
+    <em>GTG</em>!
   </p>
-  <p>
-    You have visited this page {{ num_visits }} time{{ num_visits|pluralize }}.
-  </p>
+  {% if not user.is_authenticated %}
+    <p>
+      <a href="{% url 'account_login' %}" class="btn btn-primary">Sign in</a>
+      <a href="{% url 'account_signup' %}" class="btn btn-link">Create an account</a>
+    </p>
+  {% endif %}
 {% endblock %}

@@ -10,16 +10,13 @@
 
   <div class="ms-4 mt-4">
     <h2>Office hours for this course</h2>
-    <ul>
-      {% for block in course.blocks.all %}
-        <li>
-          <a href="{{ block.get_absolute_url }}">
-            {{ block.block_date|date:"l, n/j/Y" }}, {{ block.start_time|time:"g:i A" }} – {{ block.end_time|time:"g:i A" }}
-          </a>
-        </li>
-      {% empty %}
-        <li>No office hours scheduled for this course.</li>
-      {% endfor %}
-    </ul>
+    {% for office_hours in course.office_hours.all %}
+      <h3 class="h5 mt-3">
+        <a href="{{ office_hours.get_absolute_url }}">{{ office_hours.schedule }}</a>
+      </h3>
+      {% include "officeQueue/includes/session_list.html" with office_hours=office_hours %}
+    {% empty %}
+      <p>No office hours scheduled for this course.</p>
+    {% endfor %}
   </div>
 {% endblock %}

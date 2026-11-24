@@ -1,0 +1,60 @@
+{% extends "base_generic.html" %}
+
+{% block title %}My Schedules | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>{% if user.is_superuser %}All schedules{% else %}My schedules{% endif %}</h1>
+  <p>
+    A schedule is a date range, such as a semester, and the sessions that repeat every week during it.
+    Office hours use a schedule for their times. Export a schedule to save a copy or move it to another
+    site; import a file to create a new schedule from it.
+  </p>
+
+  <div class="d-flex flex-wrap gap-2 mb-4">
+    {% if perms.officeQueue.add_schedule %}
+      <a href="{% url 'schedule-create' %}" class="btn btn-primary">New schedule</a>
+      <a href="{% url 'schedule-import' %}" class="btn btn-outline-primary">Import from JSON</a>
+      <a href="{% url 'schedule-import-ics' %}" class="btn btn-outline-primary">Import from Google Calendar</a>
+    {% endif %}
+    <a href="{% url 'my-calendar' %}" class="btn btn-outline-secondary">My calendar</a>
+    <a href="{% url 'schedule-help' %}" class="btn btn-link">How import and export work</a>
+  </div>
+
+  {% if schedules %}
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th scope="col">Schedule</th>
+            {% if user.is_superuser %}<th scope="col">Professor</th>{% endif %}
+            <th scope="col">Weekly sessions</th>
+            <th scope="col">Date changes</th>
+            <th scope="col">Used by</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for schedule in schedules %}
+            <tr>
+              <td>{{ schedule }}</td>
+              {% if user.is_superuser %}<td>{{ schedule.professor }}</td>{% endif %}
+              <td>{{ schedule.get_sessions_display|default:"No sessions" }}</td>
+              <td>{{ schedule.change_count }}</td>
+              <td>{{ schedule.office_hours_count }} office hours</td>
+              <td class="text-nowrap">
+                {% if schedule.professor.user_id == user.id %}
+                  {% if perms.officeQueue.change_schedule %}<a href="{% url 'schedule-update' schedule.pk %}" class="btn btn-sm btn-outline-primary">Edit</a>{% endif %}
+                  {% if perms.officeQueue.delete_schedule %}<a href="{% url 'schedule-delete' schedule.pk %}" class="btn btn-sm btn-outline-danger">Delete</a>{% endif %}
+                {% endif %}
+                <a href="{% url 'schedule-export-json' schedule.pk %}" class="btn btn-sm btn-outline-secondary"
+                   aria-label="Export {{ schedule.name }} as JSON">Export JSON</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>You don't have any schedules yet.</p>
+  {% endif %}
+{% endblock %}

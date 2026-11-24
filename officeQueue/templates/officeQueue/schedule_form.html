@@ -1,0 +1,73 @@
+{% extends "base_generic.html" %}
+
+{% block title %}{% if schedule %}Edit{% else %}New{% endif %} Schedule | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>{% if schedule %}Edit schedule{% else %}New schedule{% endif %}</h1>
+  <p>
+    A schedule covers a date range, such as a semester, and the sessions that repeat every week during it.
+    {% if not schedule %}You'll choose which courses use it next.{% endif %}
+  </p>
+
+  <form action="" method="post">
+    {% csrf_token %}
+    <div class="form-narrow">
+      {% include "officeQueue/includes/form_fields.html" with form=form %}
+    </div>
+
+    <h2 class="h4 mt-4">Weekly sessions</h2>
+    <p class="form-text">
+      Leave a session's location blank to use the location of the office hours. Blank rows are ignored.
+      {% if schedule %}
+        Moving a session to another day moves its upcoming queues with it.
+        Removing a session also removes its queues.
+      {% endif %}
+    </p>
+    {{ session_formset.management_form }}
+    {% if session_formset.non_form_errors %}
+      <div class="alert alert-danger" role="alert">
+        {% for error in session_formset.non_form_errors %}<p class="mb-0">{{ error }}</p>{% endfor %}
+      </div>
+    {% endif %}
+    {# Only sessions that are already saved can be removed. #}
+    {% with can_remove=session_formset.initial_form_count %}
+      <div class="table-responsive">
+        <table class="table align-top">
+          <thead>
+            <tr>
+              <th scope="col">Day</th>
+              <th scope="col">Start</th>
+              <th scope="col">End</th>
+              <th scope="col">Location</th>
+              {% if can_remove %}<th scope="col">Remove</th>{% endif %}
+            </tr>
+          </thead>
+          <tbody id="session-rows">
+            {% for session_form in session_formset %}
+              {% include "officeQueue/includes/session_row.html" with session_form=session_form can_remove=can_remove %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {# Copied by the "Add another session" button; __prefix__ becomes the new row's number. #}
+      <template id="empty-session-row">
+        {% include "officeQueue/includes/session_row.html" with session_form=session_formset.empty_form can_remove=can_remove %}
+      </template>
+    {% endwith %}
+    <p><button type="button" class="btn btn-outline-secondary btn-sm" id="add-session">Add another session</button></p>
+
+    <button type="submit" class="btn btn-primary">Save schedule</button>
+    <a href="{% url 'my-office-hours' %}" class="btn btn-link">Cancel</a>
+  </form>
+
+  <script>
+    document.getElementById('add-session').addEventListener('click', function () {
+      const total = document.getElementById('id_sessions-TOTAL_FORMS');
+      const template = document.getElementById('empty-session-row');
+      const html = template.innerHTML.replace(/__prefix__/g, total.value);
+      document.getElementById('session-rows').insertAdjacentHTML('beforeend', html);
+      total.value = Number(total.value) + 1;
+    });
+  </script>
+{% endblock %}

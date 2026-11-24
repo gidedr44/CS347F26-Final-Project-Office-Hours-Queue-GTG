@@ -1,0 +1,29 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Delete Schedule | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>Delete schedule</h1>
+
+  <p>{{ schedule }}: {{ schedule.get_sessions_display|default:"no weekly sessions" }}</p>
+
+  {% with office_hours=schedule.office_hours.all %}
+    {% if office_hours %}
+      <div class="alert alert-warning" role="alert">
+        <p>Deleting this schedule will also delete the office hours that use it, and their queues:</p>
+        <ul class="mb-0">
+          {% for item in office_hours %}
+            <li>{{ item.get_courses_display }} ({{ item.location }})</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <p>Are you sure you want to delete this schedule?</p>
+  <form action="" method="post">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-danger">Yes, delete</button>
+    <a href="{% url 'my-office-hours' %}" class="btn btn-link">Cancel</a>
+  </form>
+{% endblock %}

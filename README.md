@@ -72,7 +72,7 @@ When creating an office hour “block” the professor has many options. They ca
 
 ### Data
 
-Our project will store the data related to students, professors, courses, office hour schedules, calendar blocks, and student queues. Users will be able to create, read, update, and delete data depending on if they are a student or part of the faculty. User Accounts will be able to store information about students and professors using the application. Users will be able to create an account, view their profile, update their information, and delete their account.
+Our project will store the data related to students, professors, courses, schedules and their weekly sessions, office hours, and student queues. Users will be able to create, read, update, and delete data depending on if they are a student or part of the faculty. User Accounts will be able to store information about students and professors using the application. Users will be able to create an account, view their profile, update their information, and delete their account.
 
 #### User Account
 
@@ -156,19 +156,17 @@ Example:
 
 A professor may teach multiple courses, and each course will be associated with a professor.
 
-#### Office Hour Schedule
+#### Schedule
 
-The Office Hour Schedule object will store the office hours created by professors. Professors will be able to create schedules, view saved schedules, update existing schedules, and delete schedules. Professors will be able to import calendar information from external services such as Google Calendar.
+The Schedule object stores a date range, such as a semester, during which a set of weekly sessions repeats. Professors will be able to create, view, update, and delete their schedules, and can reuse one schedule for several sets of office hours.
 
 | Property | Type | Description |
 | --- | --- | --- |
 | `schedule_id` | Integer | Unique identifier for the schedule |
 | `professor_id` | Integer | Professor who owns the schedule |
-| `schedule_name` | String | Name of the schedule |
+| `name` | String | Name of the schedule |
 | `start_date` | Date | First date the schedule applies to |
 | `end_date` | Date | Last date the schedule applies to |
-| `calendar_source` | String | Source of imported calendar information |
-| `created_at` | DateTime | Date and time the schedule was created |
 
 Example:
 
@@ -176,47 +174,91 @@ Example:
 {
   "schedule_id": 301,
   "professor_id": 501,
-  "schedule_name": "Fall 2026 Office Hours",
+  "name": "Fall 2026",
   "start_date": "2026-08-24",
-  "end_date": "2026-12-15",
-  "calendar_source": "Google Calendar",
-  "created_at": "2026-10-27T10:00:00"
+  "end_date": "2026-12-15"
 }
 ```
 
-A professor may have several saved schedules, but each schedule will belong to a single professor.
+#### Schedule Session
 
-#### Calendar Block
-
-The Calendar Block object will represent individual blocks of time on a professor’s calendar. Blocks will identify whether a professor is available for office hours, reaching a class, or unavailable.
+A Schedule Session is one time slot that repeats every week of its schedule, such as Mondays from 10:00 to 11:00. Sessions are created and edited together with their schedule.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `block_id` | Integer | Unique identifier for the calendar block |
-| `schedule_id` | Integer | Schedule the block belongs to |
-| `course_id` | Integer, Nullable | Associated course, if applicable |
-| `block_date` | Date | Date of the calendar block |
+| `session_id` | Integer | Unique identifier for the session |
+| `schedule_id` | Integer | Schedule the session belongs to |
+| `day_of_week` | Integer | Day the session meets, where 0 is Monday |
 | `start_time` | Time | Starting time |
 | `end_time` | Time | Ending time |
-| `block_type` | String | Office Hours, Class, or Unavailable |
-| `description` | String | Additional information about the block |
+| `location` | String, Optional | Where the session is held; blank means the office hours' location |
 
 Example:
 
 ```json
 {
-  "block_id": 401,
+  "session_id": 401,
   "schedule_id": 301,
-  "course_id": 201,
-  "block_date": "2026-10-28",
+  "day_of_week": 0,
   "start_time": "10:00",
   "end_time": "11:00",
-  "block_type": "Office Hours",
-  "description": "CS 240 Office Hours"
+  "location": ""
 }
 ```
 
-Calendar blocks will be displayed in the professor’s calendar view. Students will be able to read available office hour blocks, but they will not be able to modify the professor’s calendar.
+#### Session Override
+
+A Session Override changes one meeting of a weekly session without changing the rest of the schedule: it can move that meeting to another date, change its time or location, or cancel it. Students already in that meeting's queue keep their place.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `override_id` | Integer | Unique identifier for the change |
+| `session_id` | Integer | Session being changed |
+| `original_date` | Date | Date the session regularly meets |
+| `date` | Date | Date it meets instead |
+| `start_time` | Time | Starting time for this date |
+| `end_time` | Time | Ending time for this date |
+| `location` | String, Optional | Location for this date; blank means the usual location |
+| `is_cancelled` | Boolean | Whether this meeting is cancelled |
+
+Example:
+
+```json
+{
+  "override_id": 801,
+  "session_id": 401,
+  "original_date": "2026-11-23",
+  "date": "2026-11-24",
+  "start_time": "14:00",
+  "end_time": "15:00",
+  "location": "Zoom",
+  "is_cancelled": false
+}
+```
+
+#### Office Hours
+
+The Office Hours object links any number of a professor's courses (they can be added later) to a schedule, and says where the office hours are held. Students see the upcoming dates of each weekly session and can join the queue for any of them.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `office_hours_id` | Integer | Unique identifier for the office hours |
+| `professor_id` | Integer | Professor holding the office hours |
+| `course_ids` | List of Integers | Courses the office hours are for |
+| `schedule_id` | Integer | Schedule whose sessions the office hours are held on |
+| `location` | String | Default location for the sessions |
+
+Example:
+
+```json
+{
+  "office_hours_id": 701,
+  "professor_id": 501,
+  "course_ids": [201],
+  "schedule_id": 301,
+  "location": "King 248"
+}
+```
 
 #### Office Hour Queue
 
@@ -225,7 +267,9 @@ The Office Hour Queue object will store students waiting to meet with a professo
 | Property | Type | Description |
 | --- | --- | --- |
 | `queue_id` | Integer | Unique identifier for the queue entry |
-| `block_id` | Integer | Office hour block associated with the queue |
+| `office_hours_id` | Integer | Office hours the queue is for |
+| `session_id` | Integer | Weekly session the queue is for |
+| `session_date` | Date | Date of that session; each date has its own queue |
 | `student_id` | Integer | Student waiting for office hours |
 | `question` | String | Optional description of the student's question |
 | `queue_position` | Integer | Student's position in the queue |
@@ -237,7 +281,9 @@ Example:
 ```json
 {
   "queue_id": 601,
-  "block_id": 401,
+  "office_hours_id": 701,
+  "session_id": 401,
+  "session_date": "2026-11-23",
   "student_id": 101,
   "question": "Question about binary search trees",
   "queue_position": 1,
@@ -255,13 +301,16 @@ The application will use the following relationships between its data objects:
 * **User and Department:** A department can have multiple users, including students and professors. Each user belongs to one department.
 * **Professor and Course:** A professor can teach multiple courses. Each course is associated with one professor.
 * **Department and Course:** A department can offer multiple courses. Each course belongs to one department.
-* **Professor and Office Hour Schedule:** A professor can create multiple office hour schedules. Each schedule belongs to one professor.
-* **Office Hour Schedule and Calendar Block:** A schedule can contain multiple calendar blocks. Each calendar block belongs to one schedule.
-* **Course and Calendar Block:** A course can be associated with multiple calendar blocks, while a calendar block can optionally be associated with a course.
-* **Calendar Block and Office Hour Queue:** An office hour block can have multiple students in its queue. Each queue entry belongs to one office hour block.
+* **Professor and Schedule:** A professor can create multiple schedules. Each schedule belongs to one professor.
+* **Schedule and Schedule Session:** A schedule has multiple weekly sessions. Each session belongs to one schedule.
+* **Professor and Office Hours:** A professor can hold multiple sets of office hours. Each belongs to one professor.
+* **Course and Office Hours:** Office hours can be for multiple courses, and a course can have multiple sets of office hours (many-to-many).
+* **Schedule and Office Hours:** A schedule can be reused by multiple sets of office hours. Each set of office hours follows one schedule.
+* **Schedule Session and Session Override:** A session can have one change per date it meets. Each change belongs to one session.
+* **Session and Office Hour Queue:** Each date a session meets has its own queue for each set of office hours. Each queue entry belongs to one office hours, session, and date.
 * **Student and Office Hour Queue:** A student can join multiple office hour queues. Each queue entry is associated with one student.
 
-These relationships allow the application to display professors, courses, schedules, calendar blocks, and student queues without storing duplicate information.
+These relationships allow the application to display professors, courses, schedules, office hours, and student queues without storing duplicate information.
 
 ## Claims
 
