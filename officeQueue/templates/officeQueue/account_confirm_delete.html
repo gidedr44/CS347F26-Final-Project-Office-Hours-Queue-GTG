@@ -1,0 +1,40 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Delete Account | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>Delete Account</h1>
+
+  <div class="alert alert-danger mt-3" role="alert">
+    <strong>Warning:</strong> This action is permanent and cannot be undone.
+    Deleting your account (<strong>{{ account.name }}</strong>) will permanently remove:
+    <ul class="mb-0 mt-2">
+      <li>Your login credentials and profile details</li>
+      {% if account.is_professor %}
+        <li>All of your courses, office hour schedules, and calendar blocks</li>
+        <li>All student queue reservations attached to your office hours</li>
+      {% else %}
+        <li>All of your upcoming and past office hours queue reservations</li>
+      {% endif %}
+      <li>All other saved data, preferences, etc.</li>
+    </ul>
+  </div>
+
+  <form method="post" class="mt-4">
+    {% csrf_token %}
+
+    <div class="mb-3">
+      <label for="{{ form.password.id_for_label }}" class="form-label">{{ form.password.label }}</label>
+      {{ form.password }}
+      {% if form.password.help_text %}
+        <div class="form-text">{{ form.password.help_text }}</div>
+      {% endif %}
+      {% for error in form.password.errors %}
+        <div class="text-danger small mt-1">{{ error }}</div>
+      {% endfor %}
+    </div>
+
+    <button type="submit" class="btn btn-danger">Yes, permanently delete my account</button>
+    <a href="{{ account.get_absolute_url }}" class="btn btn-secondary ms-2">Cancel</a>
+  </form>
+{% endblock %}

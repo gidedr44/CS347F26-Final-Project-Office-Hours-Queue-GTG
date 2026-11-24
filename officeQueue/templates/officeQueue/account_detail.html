@@ -8,9 +8,9 @@
   <p><strong>Role:</strong> {{ account.get_role_display }}</p>
   <p><strong>Email:</strong> <a href="mailto:{{ account.email }}">{{ account.email }}</a></p>
   <p><strong>University ID:</strong> {{ account.university_id|default:"None" }}</p>
-  <p><strong>Department:</strong> {{ account.department|default:"None" }}</p>
 
   {% if account.is_professor %}
+    <p><strong>Department:</strong> {{ account.department|default:"None" }}</p>
     <div class="ms-4 mt-4">
       <h2>Courses</h2>
       <ul>
@@ -22,6 +22,7 @@
       </ul>
 
       <h2>Upcoming office hours</h2>
+      {% comment "Temporarily disabled due to errors occurring with calendarblock.series_id" %}
       <ul>
         {% for block in upcoming_blocks %}
           <li>
@@ -34,6 +35,7 @@
           <li>No upcoming office hours.</li>
         {% endfor %}
       </ul>
+      {% endcomment %}
     </div>
   {% else %}
     <p><strong>Major:</strong> {{ account.major|default:"Undeclared" }}</p>
@@ -42,6 +44,7 @@
 
     <div class="ms-4 mt-4">
       <h2>Upcoming reservations</h2>
+      {% comment "Temporarily disabled due to errors occurring" %}
       <ul>
         {% for entry in queue_entries %}
           <li>
@@ -54,13 +57,16 @@
           <li>No upcoming reservations.</li>
         {% endfor %}
       </ul>
+      {% endcomment %}
     </div>
   {% endif %}
-  is student? {{account.is_student}}
-  {% if account.is_student %}
-    <a href="{% url 'profile-student-update' account.pk %}">Edit Profile (should be button figure it out!)</a>
-  {% else %}
-    <a href="{% url 'profile-professor-update' account.pk %}">Edit Profile (should be button figure it out!)</a>
+  {% if request.user == account.user %}
+    {% if account.is_student %}
+      <a href="{% url 'profile-student-update' account.pk %}" class="btn btn-primary mt-3">Edit Profile</a>
+    {% else %}
+      <a href="{% url 'profile-professor-update' account.pk %}" class="btn btn-primary mt-3">Edit Profile</a>
+    {% endif %}
+    <a href="{% url 'account-delete' account.pk %}" class="btn btn-danger ms-2">Delete Account</a>
   {% endif %}
 {% endblock %}
 

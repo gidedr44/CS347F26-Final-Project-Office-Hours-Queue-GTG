@@ -11,9 +11,11 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _, ngettext
 from django.views import generic
+from django.contrib.auth import logout
 
 from .forms import (FOLLOWING_BLOCKS, BlockCourseFilterForm, CalendarBlockDeleteForm, CalendarBlockForm, JoinQueueForm,
-                    OfficeHourScheduleForm, QueueEntryStatusForm, WeeklyCalendarBlockForm)
+                    OfficeHourScheduleForm, ProfileProfessorUpdateForm, ProfileStudentUpdateForm, QueueEntryStatusForm,
+                    WeeklyCalendarBlockForm, AccountDeleteForm)
 from .models import UserAccounts, Department, Course, OfficeHourSchedule, CalendarBlock, OfficeHourQueue
 
 
@@ -328,11 +330,63 @@ class CalendarBlockDelete(PermissionRequiredMixin, OwnCalendarBlockMixin, generi
         return _profile_for(self.request.user).get_absolute_url()
 
 
-class ProfileStudentUpdate(generic.UpdateView):
+class ProfileStudentUpdate(LoginRequiredMixin, generic.UpdateView):
+    """Allow a student to edit their own profile."""
     model = UserAccounts
-    fields = ['name', 'university_id', 'major', 'minor', 'class_year']
+    form_class = ProfileStudentUpdateForm
+
+    # This function shouldn't trigger unless their is the bug
+    # where the user can reach this page without signing in
+    def get_queryset(self):
+        return UserAccounts.objects.filter(
+            user=self.request.user,
+            role=UserAccounts.Role.STUDENT,
+        )
+
+    def form_valid(self, form):
+        messages.success(self.request, _('Your profile has been updated.'))
+        return super().form_valid(form)
 
 
-class ProfileProfessorUpdate(generic.UpdateView):
+class ProfileProfessorUpdate(LoginRequiredMixin, generic.UpdateView):
+    """Allow a professor to edit their own profile."""
     model = UserAccounts
-    fields = ['name', 'university_id', 'department']
+    form_class = ProfileProfessorUpdateForm
+
+    # This function shouldn't trigger unless their is the bug
+    # where the user can reach this page without signing in
+    def get_queryset(self):
+        return UserAccounts.objects.filter(
+            user=self.request.user,
+            role=UserAccounts.Role.PROFESSOR,
+        )
+
+    def form_valid(self, form):
+        messages.success(self.request, _('Your profile has been updated.'))
+        return super().form_valid(form)
+
+
+class AccountDeleteView(LoginRequiredMixin, generic.DeleteView):
+    """Permanently delete the logged-in user's account and all associated data."""
+    model = UserAccounts
+    form_class = AccountDeleteForm
+    context_object_name = 'account'
+    template_name = 'officeQueue/account_confirm_delete.html'
+
+    def get_queryset(self):
+        return UserAccounts.objects.filter(user=self.request.user)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        return kwargs
+
+    def form_valid(self, form):
+        user = self.request.user
+        # Log out before deleting so the session is cleanly invalidated.
+        logout(self.request)
+        with transaction.atomic():
+            user.delete()
+        # Add the message after logout(), since logout() flushes the old session.
+        messages.success(self.request, _('Your account and all associated data have been permanently deleted.'))
+        return HttpResponseRedirect(reverse('index'))
