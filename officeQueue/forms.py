@@ -6,7 +6,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from . import schedule_io
-from .models import (Course, OfficeHourQueue, OfficeHours, Schedule, ScheduleSession, SessionOverride,
+from .models import (BusyTime, Course, OfficeHourQueue, OfficeHours, Schedule, ScheduleSession, SessionOverride,
                      UserAccounts)
 
 
@@ -131,6 +131,58 @@ ScheduleSessionFormSet = forms.inlineformset_factory(
     extra=0, min_num=1, validate_min=True, can_delete=True, can_delete_extra=False)
 
 
+class BusyTimeForm(BootstrapFormMixin, forms.ModelForm):
+    """One time the professor is busy: every week on a day, or once on a date."""
+
+    class Meta:
+        model = BusyTime
+        fields = ['kind', 'day_of_week', 'date', 'start_time', 'end_time', 'course', 'note']
+        labels = {'day_of_week': _('Every'), 'date': _('Or once on')}
+        widgets = {
+            'date': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+            'start_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
+            'end_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
+            'note': forms.TextInput(attrs={'placeholder': _('Only you see this')}),
+        }
+
+    def __init__(self, *args, professor=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Only the professor's own courses can be attached to a class.
+        self.fields['course'].queryset = Course.objects.filter(professor=professor)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        day, date = cleaned_data.get('day_of_week'), cleaned_data.get('date')
+        if day is None and date is None and not self.has_error('date'):
+            self.add_error('day_of_week', _('Choose a day of the week, or a single date.'))
+        elif day is not None and date is not None:
+            self.add_error('date', _('Choose either a day of the week or a single date, not both.'))
+        start, end = cleaned_data.get('start_time'), cleaned_data.get('end_time')
+        if start and end and end <= start:
+            self.add_error('end_time', _('End time must be after the start time.'))
+        return cleaned_data
+
+
+class BaseBusyTimeFormSet(BaseScheduleSessionFormSet):
+    def clean(self):
+        super().clean()
+        schedule = self.instance
+        if not (schedule.start_date and schedule.end_date):
+            return  # the schedule's own dates have errors, which are shown instead
+        for form in self.forms:
+            date = getattr(form, 'cleaned_data', {}).get('date')
+            if date and not form.cleaned_data.get('DELETE') and not (
+                    schedule.start_date <= date <= schedule.end_date):
+                form.add_error('date', _('Date must fall within the schedule (%(start)s to %(end)s).') % {
+                    'start': schedule.start_date, 'end': schedule.end_date})
+
+
+BusyTimeFormSet = forms.inlineformset_factory(
+    Schedule, BusyTime, form=BusyTimeForm, formset=BaseBusyTimeFormSet,
+    # Busy times are optional; the "Add a busy time" button adds rows.
+    extra=0, can_delete=True, can_delete_extra=False)
+
+
 class SessionOverrideForm(BootstrapFormMixin, forms.ModelForm):
     """Change one meeting of a weekly session: move it, change its time or place, or cancel it."""
 
@@ -242,7 +294,8 @@ class ScheduleImportForm(BootstrapFormMixin, forms.Form):
         label=_('New schedule name'), max_length=200, required=False,
         help_text=_("Optional. Leave blank to keep the name that's in the file."))
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, professor=None, **kwargs):
+        self.professor = professor  # whose courses the file's classes are matched against
         self.import_data = None
         self.notes = []
         super().__init__(*args, **kwargs)
@@ -253,7 +306,8 @@ class ScheduleImportForm(BootstrapFormMixin, forms.Form):
     def clean_file(self):
         uploaded = self.cleaned_data['file']
         try:
-            self.import_data = schedule_io.validate_schedule_data(schedule_io.parse_upload(uploaded))
+            self.import_data = schedule_io.validate_schedule_data(
+                schedule_io.parse_upload(uploaded), self.professor)
         except schedule_io.ScheduleImportError as e:
             raise ValidationError(e.errors)
         return uploaded
@@ -280,7 +334,7 @@ class IcsImportForm(BootstrapFormMixin, forms.Form):
         label=_('Only events whose title contains'), max_length=100, required=False,
         help_text=_('Optional, e.g. "office hours". Leave blank to look at every timed event in the range.'))
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, professor=None, **kwargs):
         self.import_data, self.notes = None, []
         super().__init__(*args, **kwargs)
         today = timezone.localdate()

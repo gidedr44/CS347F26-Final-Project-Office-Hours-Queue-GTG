@@ -1,10 +1,11 @@
 {% comment %}
-  One weekly session row of the schedule form.
-  Usage: {% include "officeQueue/includes/session_row.html" with session_form=form can_remove=True %}
+  One row of a formset on the schedule form (a weekly session or a busy time): each visible
+  field in its own cell, then a Remove checkbox for saved rows.
+  Usage: {% include "officeQueue/includes/session_row.html" with session_form=form can_remove=True colspan=5 %}
 {% endcomment %}
 {% if session_form.non_field_errors %}
   <tr>
-    <td colspan="5" class="text-danger">
+    <td colspan="{{ colspan|default:5 }}" class="text-danger">
       {% for error in session_form.non_field_errors %}<p class="mb-0">{{ error }}</p>{% endfor %}
     </td>
   </tr>
@@ -24,7 +25,7 @@
       {% if session_form.DELETE %}
         <div class="form-check">
           {{ session_form.DELETE }}
-          <label class="form-check-label visually-hidden" for="{{ session_form.DELETE.auto_id }}">Remove this session</label>
+          <label class="form-check-label visually-hidden" for="{{ session_form.DELETE.auto_id }}">Remove this row</label>
         </div>
       {% endif %}
     </td>

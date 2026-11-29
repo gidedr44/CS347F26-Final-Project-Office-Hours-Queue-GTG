@@ -40,6 +40,11 @@
             None
           {% endif %}
         </dd>
+
+        <dt class="col-sm-4">Busy times</dt>
+        <dd class="col-sm-8">
+          {% for busy in summary.busy_times %}{{ busy }}{% if not forloop.last %}<br>{% endif %}{% empty %}None{% endfor %}
+        </dd>
       </dl>
     </div>
   </div>

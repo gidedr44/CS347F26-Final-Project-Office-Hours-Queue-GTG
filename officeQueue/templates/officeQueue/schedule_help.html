@@ -7,7 +7,7 @@
 
   <p>
     A <strong>schedule</strong> is a date range, such as a semester, and the sessions that repeat every week
-    during it, plus any single dates you moved or cancelled. <strong>Office hours</strong> use a schedule for their
+    during it, plus any single dates you moved or cancelled and the times you're busy (such as classes you teach). <strong>Office hours</strong> use a schedule for their
     times and add the courses and location. You can save a schedule as a file, use a file to create a new
     schedule, and put office hours in your own calendar app.
   </p>
@@ -60,6 +60,7 @@
       <tr><td><code>schedule</code></td><td>The <code>name</code>, and <code>start_date</code> and <code>end_date</code> as YYYY-MM-DD</td></tr>
       <tr><td><code>sessions</code></td><td>Each weekly session: a whole-number <code>id</code>, <code>day_of_week</code> (<code>Monday</code> to <code>Sunday</code>), <code>start_time</code> and <code>end_time</code> as 24-hour HH:MM, and a <code>location</code> (blank to use the office hours' location)</td></tr>
       <tr><td><code>date_changes</code></td><td>Optional. Each one changes a <code>session</code> (by <code>id</code>) on its <code>original_date</code>: the <code>date</code>, times and <code>location</code> it meets instead, or <code>"cancelled": true</code></td></tr>
+      <tr><td><code>busy_times</code></td><td>Optional. Times you're busy: a <code>kind</code> (<code>Class</code> or <code>Unavailable</code>), either a <code>day_of_week</code> (every week) or a <code>date</code> (once), <code>start_time</code> and <code>end_time</code>, a <code>course</code> such as <code>{"course_number": "CS 347", "section": "0001"}</code> for one of <em>your</em> courses (or <code>null</code>), and a private <code>note</code></td></tr>
     </tbody>
   </table>
 

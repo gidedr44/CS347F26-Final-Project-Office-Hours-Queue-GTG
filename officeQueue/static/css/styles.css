@@ -48,6 +48,16 @@
 /* A meeting cancelled for that one date */
 .calendar-block-cancelled { background: #f8f9fa; border-color: #adb5bd; color: #6c757d; }
 .calendar-block-cancelled strong { text-decoration: line-through; }
+/* A time the professor is busy: C = teaching a class, U = unavailable (BusyTime.Kind) */
+.calendar-block-busy-C { background: #e2e3e5; border-color: #6c757d; }
+.calendar-block-busy-U { background: #f8d7da; border-color: #dc3545; }
+.calendar-key {
+    display: inline-block;
+    width: 0.9rem;
+    height: 0.9rem;
+    vertical-align: middle;
+    border-left: 4px solid;
+}
 /* A meeting the logged-in student has reserved */
 .calendar-block-reserved { outline: 2px solid #198754; outline-offset: 1px; }
 /* "+" in a calendar day: add a weekly session on that weekday */
