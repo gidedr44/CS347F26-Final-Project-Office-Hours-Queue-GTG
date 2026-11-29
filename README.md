@@ -236,6 +236,38 @@ Example:
 }
 ```
 
+#### Busy Time
+
+A Busy Time is a time the professor isn't available, such as a class they teach or a meeting. It belongs to a schedule and either repeats every week (`day_of_week`) or happens once (`date`). Students see busy times on the professor's office hours calendars, with the course for a class, so they can tell when the professor is free; the note is only shown to the professor. Saving office hours that overlap a busy time shows the professor a warning but is allowed.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `busy_time_id` | Integer | Unique identifier for the busy time |
+| `schedule_id` | Integer | Schedule the busy time belongs to |
+| `kind` | String | Class or Unavailable |
+| `day_of_week` | Integer, Nullable | Day it repeats every week, where 0 is Monday |
+| `date` | Date, Nullable | Date it happens once (exactly one of `day_of_week` and `date` is set) |
+| `start_time` | Time | Starting time |
+| `end_time` | Time | Ending time |
+| `course_id` | Integer, Nullable | Course being taught, for a class |
+| `note` | String, Optional | Private note, e.g. "Faculty meeting" |
+
+Example:
+
+```json
+{
+  "busy_time_id": 901,
+  "schedule_id": 301,
+  "kind": "Class",
+  "day_of_week": 1,
+  "date": null,
+  "start_time": "13:00",
+  "end_time": "14:15",
+  "course_id": 201,
+  "note": "Lecture in ISAT 136"
+}
+```
+
 #### Office Hours
 
 The Office Hours object links any number of a professor's courses (they can be added later) to a schedule, and says where the office hours are held. Students see the upcoming dates of each weekly session and can join the queue for any of them.
@@ -307,6 +339,7 @@ The application will use the following relationships between its data objects:
 * **Course and Office Hours:** Office hours can be for multiple courses, and a course can have multiple sets of office hours (many-to-many).
 * **Schedule and Office Hours:** A schedule can be reused by multiple sets of office hours. Each set of office hours follows one schedule.
 * **Schedule Session and Session Override:** A session can have one change per date it meets. Each change belongs to one session.
+* **Schedule and Busy Time:** A schedule can have multiple busy times. Each busy time belongs to one schedule, and can optionally name one of the professor's courses.
 * **Session and Office Hour Queue:** Each date a session meets has its own queue for each set of office hours. Each queue entry belongs to one office hours, session, and date.
 * **Student and Office Hour Queue:** A student can join multiple office hour queues. Each queue entry is associated with one student.
 

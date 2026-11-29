@@ -11,16 +11,17 @@ from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonRespons
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateformat import format as date_format
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _, ngettext
 from django.views import generic
 
 from . import schedule_io
-from .forms import (CourseForm, IcsImportForm, JoinQueueForm, OfficeHoursCourseFilterForm, OfficeHoursForm,
-                    QueueEntryStatusForm, ScheduleForm, ScheduleImportForm, ScheduleSessionFormSet,
+from .forms import (BusyTimeFormSet, CourseForm, IcsImportForm, JoinQueueForm, OfficeHoursCourseFilterForm,
+                    OfficeHoursForm, QueueEntryStatusForm, ScheduleForm, ScheduleImportForm, ScheduleSessionFormSet,
                     SessionOverrideForm)
-from .models import (UserAccounts, Course, Schedule, OfficeHours, OfficeHourQueue, SessionOccurrence,
-                     SessionOverride)
+from .models import (BusyTime, UserAccounts, Course, Schedule, OfficeHours, OfficeHourQueue, SessionOccurrence,
+                     SessionOverride, busy_conflicts, busy_occurrences, schedule_overlaps)
 
 
 def index(request):
@@ -185,6 +186,13 @@ def change_session_date(request, pk, session_pk, date):
             else:
                 form.save()
             messages.success(request, _('Saved the change to these office hours.'))
+            data = form.cleaned_data
+            if not data['is_cancelled']:
+                _warn_about_overlaps(request, [
+                    _('The %(date)s meeting overlaps %(busy)s.') % {
+                        'date': date_format(data['date'], 'n/j'), 'busy': busy}
+                    for busy in busy_conflicts(occurrence.professor, data['date'],
+                                               data['start_time'], data['end_time'])])
             return HttpResponseRedirect(occurrence.get_absolute_url())
     else:
         form = SessionOverrideForm(instance=override, occurrence=occurrence)
@@ -316,9 +324,14 @@ class OwnedByProfessorMixin:
 
 
 class ScheduleSessionsMixin:
-    """Create or edit a schedule together with its weekly sessions."""
+    """Create or edit a schedule together with its weekly sessions and busy times."""
     model = Schedule
     form_class = ScheduleForm
+
+    def get_busy_formset(self, instance=None):
+        data = self.request.POST if self.request.method == 'POST' else None
+        return BusyTimeFormSet(data, instance=instance or self.object, prefix='busy',
+                               form_kwargs={'professor': _profile_for(self.request.user)})
 
     def get_session_formset(self):
         if self.request.method == 'POST':
@@ -336,13 +349,17 @@ class ScheduleSessionsMixin:
     def get_context_data(self, **kwargs):
         if 'session_formset' not in kwargs:
             kwargs['session_formset'] = self.get_session_formset()
+        if 'busy_formset' not in kwargs:
+            kwargs['busy_formset'] = self.get_busy_formset()
         return super().get_context_data(**kwargs)
 
     def form_valid(self, form):
         form.instance.professor = _profile_for(self.request.user)
         formset = ScheduleSessionFormSet(self.request.POST, instance=form.instance, prefix='sessions')
-        if not formset.is_valid():
-            return self.render_to_response(self.get_context_data(form=form, session_formset=formset))
+        busy_formset = self.get_busy_formset(instance=form.instance)
+        if not (formset.is_valid() & busy_formset.is_valid()):  # & so both show their errors
+            return self.render_to_response(self.get_context_data(
+                form=form, session_formset=formset, busy_formset=busy_formset))
         # Saved sessions moving to a different day, and the day each one is moving from.
         old_days = {session_form.instance.pk: session_form.initial['day_of_week']
                     for session_form in formset.initial_forms
@@ -356,7 +373,10 @@ class ScheduleSessionsMixin:
                     session_moved, session_cancelled = session.reschedule_from(old_days[session.pk])
                     moved += session_moved
                     cancelled += session_cancelled
+            busy_formset.instance = self.object
+            busy_formset.save()
             cancelled += self.object.cancel_entries_outside_dates()
+        _warn_about_overlaps(self.request, schedule_overlaps(self.object))
         if moved:
             messages.info(self.request, ngettext(
                 'Moved %(count)d queue entry to its session\'s new day.',
@@ -369,9 +389,25 @@ class ScheduleSessionsMixin:
         return HttpResponseRedirect(self.get_success_url())
 
     def form_invalid(self, form):
-        formset = self.get_session_formset()
-        formset.is_valid()  # so the sessions' errors show alongside the schedule's
-        return self.render_to_response(self.get_context_data(form=form, session_formset=formset))
+        formset, busy_formset = self.get_session_formset(), self.get_busy_formset()
+        # So the sessions' and busy times' errors show alongside the schedule's.
+        formset.is_valid()
+        busy_formset.is_valid()
+        return self.render_to_response(self.get_context_data(
+            form=form, session_formset=formset, busy_formset=busy_formset))
+
+
+MAX_OVERLAP_WARNINGS = 5
+
+
+def _warn_about_overlaps(request, problems):
+    """Tell the professor about office hours that overlap their busy times (they're still saved)."""
+    for problem in problems[:MAX_OVERLAP_WARNINGS]:
+        messages.warning(request, _('Heads up: %(problem)s Students will see you as busy then.') % {
+            'problem': problem})
+    if len(problems) > MAX_OVERLAP_WARNINGS:
+        messages.warning(request, _('…and %(count)d more overlaps.') % {
+            'count': len(problems) - MAX_OVERLAP_WARNINGS})
 
 
 class ScheduleCreate(PermissionRequiredMixin, ScheduleSessionsMixin, generic.CreateView):
@@ -517,7 +553,8 @@ class MyScheduleListView(ProfessorOrAdminMixin, generic.ListView):
         return (_visible_schedules(self.request.user)
                 .prefetch_related('sessions')
                 .annotate(office_hours_count=Count('office_hours', distinct=True),
-                          change_count=Count('sessions__overrides', distinct=True))
+                          change_count=Count('sessions__overrides', distinct=True),
+                          busy_count=Count('busy_times', distinct=True))
                 .order_by('-start_date', 'name'))
 
 
@@ -537,17 +574,19 @@ def _week_range(week_start):
     return week_start, week_start + datetime.timedelta(days=6)
 
 
-def _week_context(week_start, items, first_day=None, last_day=None):
+def _week_context(week_start, items, first_day=None, last_day=None, busy=()):
     """Template context for a Sunday-to-Saturday grid.
 
     `items` are dicts with an `occurrence` (already limited to the week), and optionally the
-    student's `my_entry` and the owner's `active_count`.
+    student's `my_entry` and the owner's `active_count`. `busy` are BusyOccurrences in the week,
+    shown alongside the meetings in time order.
     """
     today = timezone.localdate()
     days = [week_start + datetime.timedelta(days=i) for i in range(7)]
     items_by_day = {day: [] for day in days}
-    for item in sorted(items, key=lambda item: (item['occurrence'].date, item['occurrence'].start_time)):
-        items_by_day[item['occurrence'].date].append(item)
+    everything = list(items) + [{'busy': busy_occurrence} for busy_occurrence in busy]
+    for item in sorted(everything, key=lambda item: (_item_date(item), _item_start(item))):
+        items_by_day[_item_date(item)].append(item)
     return {
         'today': today,
         'week_days': [{'date': day, 'items': items_by_day[day], 'is_today': day == today, 'weekday': day.weekday(),
@@ -561,7 +600,22 @@ def _week_context(week_start, items, first_day=None, last_day=None):
         'has_previous': first_day is None or days[0] > first_day,
         'has_next': last_day is None or days[-1] < last_day,
         'week_meeting_count': len(items),
+        'week_busy_count': len(busy),
     }
+
+
+def _item_date(item):
+    return (item.get('occurrence') or item['busy']).date
+
+
+def _item_start(item):
+    return (item.get('occurrence') or item['busy']).start_time
+
+
+def _week_busy_times(professor, week_start):
+    """The professor's busy times (from all of their schedules) during one week."""
+    busy_times = BusyTime.objects.filter(schedule__professor=professor).select_related('schedule', 'course')
+    return busy_occurrences(busy_times, *_week_range(week_start))
 
 
 def _occurrence_key(occurrence):
@@ -579,9 +633,11 @@ def _active_counts(office_hours_ids):
 class OfficeHoursCalendarView(LoginRequiredMixin, generic.DetailView):
     """One week of some office hours as a Sunday-to-Saturday grid. ?week=YYYY-MM-DD picks the week.
 
-    The owner (and admins) also see how many students are waiting at each meeting, and the owner
-    gets a + on each upcoming day to add a weekly session on that day. Students' own reservations
-    are highlighted, and they can join a queue right from the calendar.
+    The professor's busy times (from any of their schedules) show too, so students can see when
+    they're free; only the owner and admins see each busy time's note. The owner (and admins)
+    also see how many students are waiting at each meeting, and the owner gets a + on each
+    upcoming day to add a weekly session on that day. Students' own reservations are highlighted,
+    and they can join a queue right from the calendar.
     """
     context_object_name = 'office_hours'
     template_name = 'officeQueue/officehours_calendar.html'
@@ -612,8 +668,10 @@ class OfficeHoursCalendarView(LoginRequiredMixin, generic.DetailView):
             for item in items:
                 item['my_entry'] = mine.get(_occurrence_key(item['occurrence']))
 
-        context.update(_week_context(week_start, items, schedule.start_date, schedule.end_date))
+        context.update(_week_context(week_start, items, schedule.start_date, schedule.end_date,
+                                     busy=_week_busy_times(office_hours.professor, week_start)))
         context['can_edit'] = can_edit
+        context['show_busy_notes'] = can_edit
         context['show_queue_counts'] = can_edit
         if is_owner and user.has_perm('officeQueue.change_schedule'):
             context['add_session_url'] = reverse('schedule-update', args=[schedule.pk]) + '?'
@@ -624,8 +682,8 @@ class OfficeHoursCalendarView(LoginRequiredMixin, generic.DetailView):
 class MyCalendarView(LoginRequiredMixin, generic.TemplateView):
     """Everyone's own weekly calendar, shown even when it's empty.
 
-    Professors see every meeting of all of their office hours; students see the meetings
-    they've reserved, across all of their professors.
+    Professors see every meeting of all of their office hours, and their busy times; students
+    see the meetings they've reserved, across all of their professors.
     """
     template_name = 'officeQueue/my_calendar.html'
 
@@ -635,8 +693,11 @@ class MyCalendarView(LoginRequiredMixin, generic.TemplateView):
         week = _week_range(week_start)
         profile = _profile_for(self.request.user)
         is_professor = profile is not None and profile.is_professor
+        busy = []
 
         if is_professor:
+            busy = _week_busy_times(profile, week_start)
+            context['show_busy_notes'] = True
             office_hours_list = list(_office_hours_with_sessions().filter(professor=profile))
             counts = _active_counts([office_hours.pk for office_hours in office_hours_list])
             items = [{'occurrence': occurrence, 'active_count': counts.get(_occurrence_key(occurrence), 0)}
@@ -654,7 +715,7 @@ class MyCalendarView(LoginRequiredMixin, generic.TemplateView):
         else:
             items = []
 
-        context.update(_week_context(week_start, items))
+        context.update(_week_context(week_start, items, busy=busy))
         context['is_professor'] = is_professor
         # Students see whose office hours each meeting is; a professor's are all their own.
         context['show_professor'] = not is_professor
@@ -697,6 +758,11 @@ class ScheduleImport(PermissionRequiredMixin, ProfessorOrAdminMixin, generic.For
     form_class = ScheduleImportForm
     template_name = 'officeQueue/schedule_import.html'
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['professor'] = _profile_for(self.request.user)
+        return kwargs
+
     def form_valid(self, form):
         self.request.session[IMPORT_SESSION_KEY] = {
             'data': schedule_io.to_session(form.import_data),
@@ -723,7 +789,13 @@ class ScheduleImportPreview(PermissionRequiredMixin, ProfessorOrAdminMixin, gene
         stored = self.request.session.get(IMPORT_SESSION_KEY)
         if not stored:
             return None
-        return stored, schedule_io.from_session(stored['data'])
+        try:
+            return stored, schedule_io.from_session(stored['data'], _profile_for(self.request.user))
+        except schedule_io.ScheduleImportError as e:
+            # e.g. a course in the file was deleted after uploading.
+            messages.error(self.request, e.errors[0])
+            self.request.session.pop(IMPORT_SESSION_KEY, None)
+            return None
 
     def get(self, request, *args, **kwargs):
         pending = self._pending()

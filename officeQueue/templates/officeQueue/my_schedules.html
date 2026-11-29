@@ -29,6 +29,7 @@
             {% if user.is_superuser %}<th scope="col">Professor</th>{% endif %}
             <th scope="col">Weekly sessions</th>
             <th scope="col">Date changes</th>
+            <th scope="col">Busy times</th>
             <th scope="col">Used by</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -40,6 +41,7 @@
               {% if user.is_superuser %}<td>{{ schedule.professor }}</td>{% endif %}
               <td>{{ schedule.get_sessions_display|default:"No sessions" }}</td>
               <td>{{ schedule.change_count }}</td>
+              <td>{{ schedule.busy_count }}</td>
               <td>{{ schedule.office_hours_count }} office hours</td>
               <td class="text-nowrap">
                 {% if schedule.professor.user_id == user.id %}
