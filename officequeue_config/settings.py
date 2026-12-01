@@ -190,6 +190,7 @@ if env.bool('CANVAS_ENABLED', default=False):
                     'openid_configuration_overrides': {
                         'userinfo_endpoint': f'{CANVAS_PROXY}/api/v1/users/self/profile',
                     },
+                    "auth_params": {"replace_tokens": "1"},
                 },
             },
         ],
