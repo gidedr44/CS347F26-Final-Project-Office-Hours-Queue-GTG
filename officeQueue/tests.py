@@ -42,6 +42,29 @@ class IndexViewTests(TestCase):
         self.assertContains(response, 'Office Hours Queue Home')
 
 
+class NotFoundPageTests(TestCase):
+    """Claim B60: invalid URLs show the site's own 404 page. (Tests run with DEBUG=False.)"""
+
+    def test_unknown_url_shows_custom_404(self):
+        response = self.client.get('/no-such-page/')
+        self.assertEqual(response.status_code, 404)
+        self.assertTemplateUsed(response, '404.html')
+        self.assertContains(response, 'Page not found', status_code=404)
+        self.assertContains(response, '/no-such-page/', status_code=404)
+        # It keeps the site's navigation, so people can find their way back.
+        self.assertContains(response, reverse('professors'), status_code=404)
+
+    def test_missing_record_shows_custom_404(self):
+        response = self.client.get(reverse('course-detail', args=[999999]))
+        self.assertEqual(response.status_code, 404)
+        self.assertTemplateUsed(response, '404.html')
+
+    def test_logged_in_users_get_their_calendar_link(self):
+        self.client.force_login(get_user_model().objects.create_user('pat', 'pat@jmu.edu', 'pw'))
+        response = self.client.get('/no-such-page/')
+        self.assertContains(response, reverse('my-calendar'), status_code=404)
+
+
 class ModelTests(TestCase):
     @classmethod
     def setUpTestData(cls):

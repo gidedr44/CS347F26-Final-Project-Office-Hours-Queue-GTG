@@ -1,0 +1,22 @@
+{% extends "base_generic.html" %}
+
+{% block title %}Page Not Found | Office Hours Queue{% endblock %}
+
+{% block content %}
+  <h1>Page not found</h1>
+  <p>
+    Sorry, we couldn't find
+    {% if request_path %}<code>{{ request_path }}</code>{% else %}that page{% endif %}.
+    The link may be mistyped, or the office hours, schedule or course may have been deleted.
+  </p>
+
+  <p>Try one of these instead:</p>
+  <ul>
+    <li><a href="{% url 'index' %}">Home</a></li>
+    <li><a href="{% url 'professors' %}">Find a professor</a></li>
+    <li><a href="{% url 'courses' %}">All courses</a></li>
+    {% if user.is_authenticated %}
+      <li><a href="{% url 'my-calendar' %}">My calendar</a></li>
+    {% endif %}
+  </ul>
+{% endblock %}
