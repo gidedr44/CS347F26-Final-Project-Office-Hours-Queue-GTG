@@ -52,7 +52,6 @@
 
     <div class="ms-4 mt-4">
       <h2>Upcoming reservations</h2>
-      {% comment "Temporarily disabled due to errors occurring" %}
       <ul>
         {% for entry in queue_entries %}
           <li>
@@ -64,7 +63,6 @@
           <li>No upcoming reservations.</li>
         {% endfor %}
       </ul>
-      {% endcomment %}
     </div>
   {% endif %}
   {% if request.user == account.user %}

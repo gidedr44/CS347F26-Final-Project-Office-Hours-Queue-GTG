@@ -18,7 +18,7 @@ from django.views import generic
 from django.contrib.auth import logout
 
 from . import schedule_io
-from .forms import (CourseForm, IcsImportForm, JoinQueueForm, OfficeHoursCourseFilterForm, OfficeHoursForm,
+from .forms import (BusyTimeFormSet, CourseForm, IcsImportForm, JoinQueueForm, OfficeHoursCourseFilterForm, OfficeHoursForm,
                     QueueEntryStatusForm, ScheduleForm, ScheduleImportForm, ScheduleSessionFormSet,
                     SessionOverrideForm, ProfileProfessorUpdateForm, ProfileStudentUpdateForm, AccountDeleteForm)
 from .models import (BusyTime, UserAccounts, Course, Schedule, OfficeHours, OfficeHourQueue, SessionOccurrence,
