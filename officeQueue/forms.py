@@ -25,6 +25,13 @@ class BootstrapFormMixin:
                 css = 'form-control'
             widget.attrs['class'] = f"{widget.attrs.get('class', '')} {css}".strip()
 
+    def full_clean(self):
+        super().full_clean()
+        for name in self.errors:
+            if name in self.fields:
+                attrs = self.fields[name].widget.attrs
+                attrs['class'] = f"{attrs.get('class', '')} is-invalid".strip()
+
 
 class JoinQueueForm(BootstrapFormMixin, forms.Form):
     """A student adding themselves to the queue for one office hours session on one date."""
@@ -361,3 +368,118 @@ class IcsImportForm(BootstrapFormMixin, forms.Form):
         except schedule_io.ScheduleImportError as e:
             self.add_error('file', e.errors)
         return cleaned_data
+
+
+class ProfileStudentUpdateForm(BootstrapFormMixin, forms.ModelForm):
+    """Update a student's profile information."""
+
+    class_year = forms.TypedChoiceField(
+        coerce=int,
+        label=_('Class year'),
+        help_text=_('Expected graduation year'),
+    )
+
+    class Meta:
+        model = UserAccounts
+        fields = ['name', 'university_id', 'major', 'minor', 'class_year']
+        error_messages = {
+            'name': {'max_length': _('Name cannot exceed 200 characters.')},
+            'major': {'max_length': _('Major degree cannot exceed 100 characters. (Use an abreviation)')},
+            'minor': {'max_length': _('Minor degree cannot exceed 100 characters. (Use an abreviation)')},
+        }
+        widgets = {
+            'name': forms.TextInput(attrs={
+                'placeholder': _('Enter your name')}),
+            'university_id': forms.TextInput(attrs={
+                'placeholder': _('9-digit university ID')}),
+            'major': forms.TextInput(attrs={
+                'placeholder': _('Major degree')}),
+            'minor': forms.TextInput(attrs={
+                'placeholder': _('Minor degree')}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field_name in ('university_id', 'major'):
+            self.fields[field_name].required = True
+
+        # Build the year list at request time so it never goes stale across calendar years.
+        current_year = timezone.localdate().year
+        years = list(range(current_year, current_year + 9))
+
+        # Preserve an existing saved year even if it falls outside the default window.
+        if self.instance.class_year and self.instance.class_year not in years:
+            years.append(self.instance.class_year)
+            years.sort()
+
+        self.fields['class_year'].choices = [
+            ('', _('Select graduation year')),
+            *((year, str(year)) for year in years),
+        ]
+
+    def clean_university_id(self):
+        university_id = self.cleaned_data['university_id'].strip()
+        if not university_id.isdigit() or len(university_id) != 9:
+            raise ValidationError(_('A valid university ID must be 9 digits long and contain only numbers.'))
+        return university_id
+
+    def clean_major(self):
+        major = self.cleaned_data['major'].strip()
+        if any(char.isdigit() for char in major):
+            raise ValidationError(_('Cannot contain numbers'))
+        return major
+
+    def clean_minor(self):
+        minor = self.cleaned_data['minor'].strip()
+        if any(char.isdigit() for char in minor):
+            raise ValidationError(_('Cannot contain numbers'))
+        return minor
+
+class ProfileProfessorUpdateForm(BootstrapFormMixin, forms.ModelForm):
+    """Update a professor's profile information."""
+
+    class Meta:
+        model = UserAccounts
+        fields = ['name', 'university_id', 'department']
+        error_messages = {
+            'name': {'max_length': _('Name cannot exceed 200 characters.')},
+        }
+        widgets = {
+            'name': forms.TextInput(attrs={'placeholder': _('Enter your name')}),
+            'university_id': forms.TextInput(attrs={'placeholder': _('9-digit university ID')}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Mark fields required on this form even though they allow blank=True on the model.
+        for field_name in ('university_id', 'department'):
+            self.fields[field_name].required = True
+        self.fields['department'].empty_label = _('Select a department')
+
+    def clean_university_id(self):
+        university_id = self.cleaned_data['university_id'].strip()
+        if not university_id.isdigit() or len(university_id) != 9:
+            raise ValidationError(_('A valid university ID must be 9 digits long and contain only numbers.'))
+        return university_id
+
+
+class AccountDeleteForm(BootstrapFormMixin, forms.Form):
+    """Require the user to confirm their password before deleting their account."""
+    password = forms.CharField(
+        label=_('Password'),
+        widget=forms.PasswordInput(attrs={
+            'autocomplete': 'current-password',
+            'placeholder': _('Enter your current password'),
+        }),
+        help_text=_('Enter your password to confirm you want to permanently delete your account.'),
+    )
+
+    def __init__(self, *args, user, **kwargs):
+        self.user = user
+        super().__init__(*args, **kwargs)
+
+    def clean_password(self):
+        password = self.cleaned_data['password']
+        if not self.user.check_password(password):
+            raise ValidationError(_('Incorrect password. Please try again.'))
+        return password

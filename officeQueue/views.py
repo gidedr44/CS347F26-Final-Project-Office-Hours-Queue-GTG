@@ -15,11 +15,12 @@ from django.utils.dateformat import format as date_format
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _, ngettext
 from django.views import generic
+from django.contrib.auth import logout
 
 from . import schedule_io
-from .forms import (BusyTimeFormSet, CourseForm, IcsImportForm, JoinQueueForm, OfficeHoursCourseFilterForm,
-                    OfficeHoursForm, QueueEntryStatusForm, ScheduleForm, ScheduleImportForm, ScheduleSessionFormSet,
-                    SessionOverrideForm)
+from .forms import (CourseForm, IcsImportForm, JoinQueueForm, OfficeHoursCourseFilterForm, OfficeHoursForm,
+                    QueueEntryStatusForm, ScheduleForm, ScheduleImportForm, ScheduleSessionFormSet,
+                    SessionOverrideForm, ProfileProfessorUpdateForm, ProfileStudentUpdateForm, AccountDeleteForm)
 from .models import (BusyTime, UserAccounts, Course, Schedule, OfficeHours, OfficeHourQueue, SessionOccurrence,
                      SessionOverride, busy_conflicts, busy_occurrences, schedule_overlaps)
 
@@ -509,14 +510,96 @@ class CourseCreate(ProfessorRequiredMixin, generic.CreateView):
         return self.get_next_url() or self.object.get_absolute_url()
 
 
-class ProfileStudentUpdate(generic.UpdateView):
+class ProfileStudentUpdate(LoginRequiredMixin, generic.UpdateView):
+    """Allow a student to edit their own profile."""
     model = UserAccounts
-    fields = ['name', 'university_id', 'major', 'minor', 'class_year']
+    form_class = ProfileStudentUpdateForm
+
+    # This function shouldn't trigger unless their is the bug
+    # where the user can reach this page without signing in
+    def get_queryset(self):
+        return UserAccounts.objects.filter(
+            user=self.request.user,
+            role=UserAccounts.Role.STUDENT,
+        )
+
+    def form_valid(self, form):
+        series = self.object.series
+        if form.cleaned_data.get('apply_to') == FOLLOWING_BLOCKS:
+            blocks = self.object.following_in_series()
+        else:
+            blocks = CalendarBlock.objects.filter(pk=self.object.pk)
+        count = blocks.count()
+        with transaction.atomic():
+            blocks.delete()
+            # Don't leave behind a series with no blocks in it.
+            if series is not None and not series.blocks.exists():
+                series.delete()
+        if count > 1:
+            messages.success(self.request, _('Deleted %(count)d blocks from this series.') % {'count': count})
+        return HttpResponseRedirect(self.get_success_url())
 
 
-class ProfileProfessorUpdate(generic.UpdateView):
+class ProfileStudentUpdate(LoginRequiredMixin, generic.UpdateView):
+    """Allow a student to edit their own profile."""
     model = UserAccounts
-    fields = ['name', 'university_id', 'department']
+    form_class = ProfileStudentUpdateForm
+
+    # This function shouldn't trigger unless their is the bug
+    # where the user can reach this page without signing in
+    def get_queryset(self):
+        return UserAccounts.objects.filter(
+            user=self.request.user,
+            role=UserAccounts.Role.STUDENT,
+        )
+
+    def form_valid(self, form):
+        messages.success(self.request, _('Your profile has been updated.'))
+        return super().form_valid(form)
+
+
+class ProfileProfessorUpdate(LoginRequiredMixin, generic.UpdateView):
+    """Allow a professor to edit their own profile."""
+    model = UserAccounts
+    form_class = ProfileProfessorUpdateForm
+
+    # This function shouldn't trigger unless their is the bug
+    # where the user can reach this page without signing in
+    def get_queryset(self):
+        return UserAccounts.objects.filter(
+            user=self.request.user,
+            role=UserAccounts.Role.PROFESSOR,
+        )
+
+    def form_valid(self, form):
+        messages.success(self.request, _('Your profile has been updated.'))
+        return super().form_valid(form)
+
+
+class AccountDeleteView(LoginRequiredMixin, generic.DeleteView):
+    """Permanently delete the logged-in user's account and all associated data."""
+    model = UserAccounts
+    form_class = AccountDeleteForm
+    context_object_name = 'account'
+    template_name = 'officeQueue/account_confirm_delete.html'
+
+    def get_queryset(self):
+        return UserAccounts.objects.filter(user=self.request.user)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        return kwargs
+
+    def form_valid(self, form):
+        user = self.request.user
+        # Log out before deleting so the session is cleanly invalidated.
+        logout(self.request)
+        with transaction.atomic():
+            user.delete()
+        # Add the message after logout(), since logout() flushes the old session.
+        messages.success(self.request, _('Your account and all associated data have been permanently deleted.'))
+        return HttpResponseRedirect(reverse('index'))
 
 
 # --- Schedules: list, weekly calendars, import/export ----------------------

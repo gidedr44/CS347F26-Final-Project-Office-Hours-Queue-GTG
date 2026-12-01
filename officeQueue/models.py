@@ -41,17 +41,18 @@ class UserAccounts(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True,
         related_name='profile')
-    name = models.CharField(max_length=200, help_text="First and last name")
+    name = models.CharField(max_length=200, help_text='Any name you would like other users to see')
     email = models.EmailField(blank=True)
     role = models.CharField(max_length=1, choices=Role.choices, default=Role.STUDENT)
     # null=True so blank IDs are stored as NULL and don't collide on the unique constraint.
-    university_id = models.CharField(max_length=20, unique=True, null=True, blank=True)
+    university_id = models.CharField(max_length=20, unique=True, null=True, blank=True,
+                                     help_text='ID# given by your university')
     department = models.ForeignKey(
         Department, on_delete=models.SET_NULL, null=True, blank=True, related_name='users')
-    major = models.CharField(max_length=100, blank=True)
-    minor = models.CharField(max_length=100, blank=True)
+    major = models.CharField(max_length=100, blank=True, help_text='Major degree you are currently pursuing')
+    minor = models.CharField(max_length=100, blank=True, help_text='Minor degree you are currently pursuing (if applicable)')
     class_year = models.PositiveIntegerField(
-        null=True, blank=True, help_text="Expected graduation year (students only)")
+        null=True, blank=True, help_text='Expected graduation year')
     canvas_account = models.CharField(max_length=100, blank=True)
 
     class Meta:
