@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import (UserAccounts, Department, Course, Schedule, ScheduleSession, SessionOverride,
+from .models import (UserAccounts, Department, Course, Schedule, ScheduleSession, SessionOverride, BusyTime,
                      OfficeHours, OfficeHourQueue)
 
 
@@ -37,10 +37,21 @@ class ScheduleSessionInline(admin.TabularInline):
     extra = 1
 
 
+class BusyTimeInline(admin.TabularInline):
+    model = BusyTime
+    extra = 0
+
+
 @admin.register(Schedule)
 class ScheduleAdmin(admin.ModelAdmin):
     list_display = ['name', 'professor', 'start_date', 'end_date']
-    inlines = [ScheduleSessionInline]
+    inlines = [ScheduleSessionInline, BusyTimeInline]
+
+
+@admin.register(BusyTime)
+class BusyTimeAdmin(admin.ModelAdmin):
+    list_display = ['__str__', 'schedule', 'note']
+    list_filter = ['kind']
 
 
 class SessionOverrideInline(admin.TabularInline):

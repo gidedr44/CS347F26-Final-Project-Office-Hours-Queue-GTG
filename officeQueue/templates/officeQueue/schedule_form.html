@@ -42,7 +42,7 @@
               {% if can_remove %}<th scope="col">Remove</th>{% endif %}
             </tr>
           </thead>
-          <tbody id="session-rows">
+          <tbody id="sessions-rows">
             {% for session_form in session_formset %}
               {% include "officeQueue/includes/session_row.html" with session_form=session_form can_remove=can_remove %}
             {% endfor %}
@@ -51,23 +51,70 @@
       </div>
 
       {# Copied by the "Add another session" button; __prefix__ becomes the new row's number. #}
-      <template id="empty-session-row">
+      <template id="empty-sessions-row">
         {% include "officeQueue/includes/session_row.html" with session_form=session_formset.empty_form can_remove=can_remove %}
       </template>
     {% endwith %}
-    <p><button type="button" class="btn btn-outline-secondary btn-sm" id="add-session">Add another session</button></p>
+    <p><button type="button" class="btn btn-outline-secondary btn-sm" data-add-row="sessions">Add another session</button></p>
+
+    <h2 class="h4 mt-4">Busy times</h2>
+    <p class="form-text">
+      Optional. Classes you teach and other times you're not available. Students see that you're busy
+      (and which course, for a class) on your office hours calendars; only you see the note.
+      Choose a day for a busy time that repeats every week, or a date for one that happens once.
+    </p>
+    {{ busy_formset.management_form }}
+    {% if busy_formset.non_form_errors %}
+      <div class="alert alert-danger" role="alert">
+        {% for error in busy_formset.non_form_errors %}<p class="mb-0">{{ error }}</p>{% endfor %}
+      </div>
+    {% endif %}
+    {% with can_remove=busy_formset.initial_form_count %}
+      <div class="table-responsive">
+        <table class="table align-top">
+          <thead>
+            <tr>
+              <th scope="col">Kind</th>
+              <th scope="col">Every</th>
+              <th scope="col">Or once on</th>
+              <th scope="col">Start</th>
+              <th scope="col">End</th>
+              <th scope="col">Course</th>
+              <th scope="col">Note</th>
+              {% if can_remove %}<th scope="col">Remove</th>{% endif %}
+            </tr>
+          </thead>
+          <tbody id="busy-rows">
+            {% for busy_form in busy_formset %}
+              {% include "officeQueue/includes/session_row.html" with session_form=busy_form can_remove=can_remove colspan=8 %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if not busy_formset.forms %}<p class="text-muted" id="busy-empty">No busy times yet.</p>{% endif %}
+
+      <template id="empty-busy-row">
+        {% include "officeQueue/includes/session_row.html" with session_form=busy_formset.empty_form can_remove=can_remove colspan=8 %}
+      </template>
+    {% endwith %}
+    <p><button type="button" class="btn btn-outline-secondary btn-sm" data-add-row="busy">Add a busy time</button></p>
 
     <button type="submit" class="btn btn-primary">Save schedule</button>
-    <a href="{% url 'my-office-hours' %}" class="btn btn-link">Cancel</a>
+    <a href="{% url 'my-schedules' %}" class="btn btn-link">Cancel</a>
   </form>
 
   <script>
-    document.getElementById('add-session').addEventListener('click', function () {
-      const total = document.getElementById('id_sessions-TOTAL_FORMS');
-      const template = document.getElementById('empty-session-row');
-      const html = template.innerHTML.replace(/__prefix__/g, total.value);
-      document.getElementById('session-rows').insertAdjacentHTML('beforeend', html);
-      total.value = Number(total.value) + 1;
+    // "Add" buttons copy their formset's blank row; __prefix__ becomes the new row's number.
+    document.querySelectorAll('[data-add-row]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        const prefix = button.dataset.addRow;
+        const total = document.getElementById('id_' + prefix + '-TOTAL_FORMS');
+        const html = document.getElementById('empty-' + prefix + '-row').innerHTML.replace(/__prefix__/g, total.value);
+        document.getElementById(prefix + '-rows').insertAdjacentHTML('beforeend', html);
+        total.value = Number(total.value) + 1;
+        const empty = document.getElementById(prefix + '-empty');
+        if (empty) empty.remove();
+      });
     });
   </script>
 {% endblock %}

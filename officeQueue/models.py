@@ -269,6 +269,133 @@ class SessionOverride(models.Model):
         return f'{self.session} on {self.original_date}: {change}'
 
 
+def times_overlap(start, end, other_start, other_end):
+    """Whether two time ranges on the same day overlap (touching end to start doesn't count)."""
+    return start < other_end and other_start < end
+
+
+class BusyTime(models.Model):
+    """A time the professor isn't available, such as a class they teach or a meeting.
+
+    It either repeats every week of its schedule (`day_of_week`) or happens once (`date`).
+    Students see that the professor is busy, and for a class, which course; the note is
+    only shown to the professor.
+    """
+
+    class Kind(models.TextChoices):
+        CLASS = 'C', 'Class'
+        UNAVAILABLE = 'U', 'Unavailable'
+
+    schedule = models.ForeignKey(Schedule, on_delete=models.CASCADE, related_name='busy_times')
+    kind = models.CharField(max_length=1, choices=Kind.choices, default=Kind.CLASS)
+    day_of_week = models.PositiveSmallIntegerField(
+        choices=ScheduleSession.Weekday.choices, null=True, blank=True,
+        help_text="For a busy time that repeats every week.")
+    date = models.DateField(null=True, blank=True, help_text="For a busy time that happens once.")
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    course = models.ForeignKey(
+        Course, on_delete=models.SET_NULL, null=True, blank=True, related_name='busy_times',
+        help_text="Optional. The course being taught, for a class.")
+    note = models.CharField(max_length=200, blank=True, help_text="Only you see this, e.g. \"Faculty meeting\".")
+
+    class Meta:
+        ordering = ['day_of_week', 'date', 'start_time']
+        verbose_name = 'busy time'
+        constraints = [
+            CheckConstraint(
+                condition=(Q(day_of_week__isnull=False, date__isnull=True)
+                           | Q(day_of_week__isnull=True, date__isnull=False)),
+                name='busy_time_weekly_or_once',
+                violation_error_message='Choose either a day of the week or a single date, not both.'),
+            CheckConstraint(condition=Q(end_time__gt=F('start_time')), name='busy_time_ends_after_start',
+                            violation_error_message='End time must be after the start time.'),
+        ]
+
+    def __str__(self):
+        when = (f'{self.get_day_of_week_display()}s' if self.is_weekly
+                else date_format(self.date, 'D n/j/Y'))
+        return f'{self.get_label()}, {when} {time_format(self.start_time, "g:i A")} – {time_format(self.end_time, "g:i A")}'
+
+    @property
+    def is_weekly(self):
+        return self.day_of_week is not None
+
+    def get_label(self):
+        """What students see, e.g. "Class (CS 240-001)" or "Unavailable"."""
+        if self.kind == self.Kind.CLASS and self.course_id:
+            return f'{self.get_kind_display()} ({self.course.course_number}-{self.course.section})'
+        return self.get_kind_display()
+
+    def dates(self, start=None, end=None):
+        """Every date this busy time happens, within the schedule and between start and end if given."""
+        first = max(self.schedule.start_date, start or self.schedule.start_date)
+        last = min(self.schedule.end_date, end or self.schedule.end_date)
+        if not self.is_weekly:
+            return [self.date] if first <= self.date <= last else []
+        day = first + datetime.timedelta(days=(self.day_of_week - first.weekday()) % 7)
+        dates = []
+        while day <= last:
+            dates.append(day)
+            day += datetime.timedelta(weeks=1)
+        return dates
+
+    def happens_on(self, date):
+        return bool(self.dates(date, date))
+
+    def overlaps(self, start, end):
+        return times_overlap(self.start_time, self.end_time, start, end)
+
+
+@dataclass(frozen=True)
+class BusyOccurrence:
+    """A busy time on one particular date, for showing on a calendar."""
+    busy_time: BusyTime
+    date: datetime.date
+
+    @property
+    def start_time(self):
+        return self.busy_time.start_time
+
+    @property
+    def end_time(self):
+        return self.busy_time.end_time
+
+
+def busy_occurrences(busy_times, start, end):
+    """Each date between start and end that any of `busy_times` happens on, in time order."""
+    found = [BusyOccurrence(busy_time, day) for busy_time in busy_times for day in busy_time.dates(start, end)]
+    return sorted(found, key=lambda busy: (busy.date, busy.start_time))
+
+
+def schedule_overlaps(schedule):
+    """Office hours sessions in `schedule` that overlap one of its busy times, as readable messages."""
+    sessions = list(schedule.sessions.prefetch_related('overrides'))
+    problems = []
+    for busy in schedule.busy_times.select_related('course'):
+        for session in sessions:
+            if busy.is_weekly:
+                if busy.day_of_week == session.day_of_week and busy.overlaps(session.start_time, session.end_time):
+                    problems.append(f'Every {session} overlaps {busy}.')
+            elif session.meets_on(busy.date):
+                override = session.override_for(busy.date)
+                if override is None:
+                    start, end = session.start_time, session.end_time
+                elif override.is_cancelled or override.date != busy.date:
+                    continue  # that week's meeting isn't held on this date
+                else:
+                    start, end = override.start_time, override.end_time
+                if busy.overlaps(start, end):
+                    problems.append(f'{session} on {date_format(busy.date, "n/j")} overlaps {busy}.')
+    return problems
+
+
+def busy_conflicts(professor, date, start, end):
+    """The professor's busy times (across all their schedules) on `date` that overlap start to end."""
+    busy_times = BusyTime.objects.filter(schedule__professor=professor).select_related('schedule', 'course')
+    return [busy for busy in busy_times if busy.happens_on(date) and busy.overlaps(start, end)]
+
+
 class OfficeHours(models.Model):
     """A professor's office hours for some courses, held on a schedule's weekly sessions."""
     professor = models.ForeignKey(

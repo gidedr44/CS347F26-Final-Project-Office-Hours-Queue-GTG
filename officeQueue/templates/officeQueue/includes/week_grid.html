@@ -1,9 +1,11 @@
 {% comment %}
   A Sunday-to-Saturday grid of office hours meetings, with week navigation.
   Usage: {% include "officeQueue/includes/week_grid.html" with show_professor=False %}
-  Needs the context from views._week_context. Each day's `items` have an `occurrence`; an item
-  with `my_entry` is highlighted as the current student's reservation. Optional context:
+  Needs the context from views._week_context. Each day's `items` have an `occurrence` (a meeting)
+  or a `busy` (a time the professor is busy); a meeting with `my_entry` is highlighted as the
+  current student's reservation. Optional context:
     show_professor     show whose office hours each meeting is
+    show_busy_notes    show busy times' private notes (for the professor themselves)
     show_queue_counts  show "N waiting" on each meeting (needs `active_count` on each item)
     show_join          show "Join queue" on upcoming meetings the student hasn't reserved
     add_session_url    start of the "add a weekly session" link for each day's + button
@@ -18,11 +20,18 @@
   {% endif %}
   <h2 class="h5 mb-0 ms-2">
     Week of {{ week_start|date:"M j" }} – {{ week_end|date:"M j, Y" }}
-    <span class="text-muted fw-normal">({{ week_meeting_count }} meeting{{ week_meeting_count|pluralize }})</span>
+    <span class="text-muted fw-normal">({{ week_meeting_count }} meeting{{ week_meeting_count|pluralize }}{% if week_busy_count %}, busy {{ week_busy_count }} time{{ week_busy_count|pluralize }}{% endif %})</span>
   </h2>
 </nav>
 
-{% if not week_meeting_count %}
+{% if week_busy_count %}
+  <p class="small text-muted">
+    <span class="calendar-key calendar-block-busy-C"></span> Teaching a class
+    <span class="calendar-key calendar-block-busy-U ms-2"></span> Unavailable
+  </p>
+{% endif %}
+
+{% if not week_meeting_count and not week_busy_count %}
   <p class="text-muted">Nothing on the calendar this week.</p>
 {% endif %}
 
@@ -50,6 +59,15 @@
                  aria-label="Add a weekly session on {{ day.date|date:'l' }}s">+</a>
             {% endif %}
             {% for item in day.items %}
+              {% if item.busy %}
+                {% with busy_time=item.busy.busy_time %}
+                  <div class="calendar-block calendar-block-busy calendar-block-busy-{{ busy_time.kind }}">
+                    <strong>{{ busy_time.start_time|time:"g:i" }}–{{ busy_time.end_time|time:"g:i A" }}</strong><br>
+                    Busy: {{ busy_time.get_label }}
+                    {% if show_busy_notes and busy_time.note %}<br><small>{{ busy_time.note|truncatechars:40 }}</small>{% endif %}
+                  </div>
+                {% endwith %}
+              {% else %}
               {% with occurrence=item.occurrence %}
                 <div class="calendar-block{% if occurrence.is_cancelled %} calendar-block-cancelled{% endif %}{% if item.my_entry %} calendar-block-reserved{% endif %}">
                   {% if item.my_entry %}
@@ -79,6 +97,7 @@
                   {% endif %}
                 </div>
               {% endwith %}
+              {% endif %}
             {% empty %}
               {% if not day.in_range %}<span class="visually-hidden">Outside this schedule</span>{% endif %}
             {% endfor %}

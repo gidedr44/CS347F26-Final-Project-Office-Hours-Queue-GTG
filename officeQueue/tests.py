@@ -3,12 +3,13 @@ import json
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import (UserAccounts, Department, Course, Schedule, ScheduleSession, SessionOverride,
+from .models import (UserAccounts, Department, Course, Schedule, ScheduleSession, SessionOverride, BusyTime,
                      OfficeHours, OfficeHourQueue, SessionOccurrence)
 
 
@@ -545,11 +546,13 @@ class FormTests(TestCase):
 
     # --- Schedules -------------------------------------------------------
 
-    def _schedule_data(self, sessions=(('0', '13:00', '14:00', ''),), existing=(), **overrides):
-        """POST data for the schedule form and its inline weekly sessions.
+    def _schedule_data(self, sessions=(('0', '13:00', '14:00', ''),), existing=(), busy=(), existing_busy=(),
+                       **overrides):
+        """POST data for the schedule form and its inline weekly sessions and busy times.
 
         `existing` are (session, delete) pairs for sessions already saved; `sessions` are new rows
-        of (day, start, end, location).
+        of (day, start, end, location). `existing_busy` are (busy time, delete) pairs and `busy`
+        are new busy time rows, as dicts of field values.
         """
         data = {
             'name': 'Spring 2027',
@@ -558,7 +561,23 @@ class FormTests(TestCase):
             'sessions-TOTAL_FORMS': str(len(existing) + len(sessions)),
             'sessions-INITIAL_FORMS': str(len(existing)),
             'sessions-MIN_NUM_FORMS': '1', 'sessions-MAX_NUM_FORMS': '1000',
+            'busy-TOTAL_FORMS': str(len(existing_busy) + len(busy)),
+            'busy-INITIAL_FORMS': str(len(existing_busy)),
+            'busy-MIN_NUM_FORMS': '0', 'busy-MAX_NUM_FORMS': '1000',
         }
+        busy_rows = [({'id': busy_time.pk, 'kind': busy_time.kind,
+                       'day_of_week': '' if busy_time.day_of_week is None else str(busy_time.day_of_week),
+                       'date': busy_time.date.isoformat() if busy_time.date else '',
+                       'start_time': busy_time.start_time.strftime('%H:%M'),
+                       'end_time': busy_time.end_time.strftime('%H:%M'),
+                       'course': busy_time.course_id or '', 'note': busy_time.note}, delete)
+                     for busy_time, delete in existing_busy]
+        busy_rows += [({'kind': 'C', 'day_of_week': '', 'date': '', 'course': '', 'note': '', **row}, False)
+                      for row in busy]
+        for i, (row, delete) in enumerate(busy_rows):
+            data.update({f'busy-{i}-{field}': value for field, value in row.items()})
+            if delete:
+                data[f'busy-{i}-DELETE'] = 'on'
         rows = [(session.pk, str(session.day_of_week), session.start_time.strftime('%H:%M'),
                  session.end_time.strftime('%H:%M'), session.location, delete) for session, delete in existing]
         rows += [('', *row, False) for row in sessions]
@@ -645,7 +664,7 @@ class FormTests(TestCase):
         self.assertNotContains(response, 'Remove')
         # The "Add another session" button copies a blank row.
         self.assertContains(response, 'name="sessions-__prefix__-day_of_week"')
-        self.assertContains(response, 'id="add-session"')
+        self.assertContains(response, 'data-add-row="sessions"')
 
     def test_edit_schedule_form_only_offers_remove_for_saved_sessions(self):
         self.client.force_login(self.prof_user)
@@ -1646,3 +1665,314 @@ class IcsImportTests(TestCase):
         self.assertContains(self.client.get(reverse('my-schedules')), reverse('schedule-import-ics'))
         self.assertContains(self.client.get(reverse('schedule-import')), reverse('schedule-import-ics'))
         self.assertContains(self.client.get(reverse('schedule-import-ics')), 'Import &amp; export')
+
+
+class BusyTimeTests(TestCase):
+    """Busy times on a schedule: editing them, overlap warnings, calendars and JSON import/export."""
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.today = timezone.localdate()
+        cls.tomorrow = cls.today + datetime.timedelta(days=1)
+        cls.session_day = cls.tomorrow.weekday()
+        cls.other_day = (cls.session_day + 1) % 7
+
+        cls.prof_user = User.objects.create_user('ada', 'ada@jmu.edu', 'pw')
+        cls.prof = cls.prof_user.profile
+        cls.prof.role = UserAccounts.Role.PROFESSOR
+        cls.prof.save()
+        cls.prof_user.user_permissions.add(*Permission.objects.filter(codename__in=[
+            'add_schedule', 'change_schedule', 'can_manage_queue']))
+        cls.course = Course.objects.create(course_name='Data Structures', course_number='CS 240', section='001',
+                                           professor=cls.prof)
+        cls.office_hours, cls.session = make_office_hours(
+            cls.prof, cls.today, cls.today + datetime.timedelta(days=30), day=cls.session_day,
+            courses=[cls.course])
+        cls.schedule = cls.office_hours.schedule
+
+        cls.other_user = User.objects.create_user('grace', 'grace@jmu.edu', 'pw')
+        other = cls.other_user.profile
+        other.role = UserAccounts.Role.PROFESSOR
+        other.save()
+        cls.other_course = Course.objects.create(course_name='Other', course_number='CS 101', section='001',
+                                                 professor=other)
+        cls.other_hours, _ = make_office_hours(other, cls.today, cls.today + datetime.timedelta(days=30))
+
+        cls.student_user = User.objects.create_user('john', 'john@jmu.edu', 'pw')
+
+    def setUp(self):
+        self.client.force_login(self.prof_user)
+
+    def _busy(self, **fields):
+        values = {'schedule': self.schedule, 'kind': BusyTime.Kind.CLASS, 'start_time': datetime.time(13),
+                  'end_time': datetime.time(14)}
+        values.update(fields)
+        if 'date' not in values and 'day_of_week' not in values:
+            values['day_of_week'] = self.other_day
+        return BusyTime.objects.create(**values)
+
+    def _save_schedule(self, busy=(), existing_busy=(), **overrides):
+        """Post the schedule form with its one session unchanged, plus the given busy time rows."""
+        data = FormTests._schedule_data(self, sessions=[], existing=[(self.session, False)], busy=busy,
+                                        existing_busy=existing_busy, name='Fall',
+                                        start_date=self.schedule.start_date.isoformat(),
+                                        end_date=self.schedule.end_date.isoformat(), **overrides)
+        return self.client.post(reverse('schedule-update', args=[self.schedule.pk]), data, follow=True)
+
+    def _week(self, response):
+        return [item for day in response.context['week_days'] for item in day['items']]
+
+    def _calendar(self, office_hours=None, day=None):
+        url = reverse('office-hours-calendar', args=[(office_hours or self.office_hours).pk])
+        return self.client.get(f'{url}?week={(day or self.tomorrow):%Y-%m-%d}')
+
+    # --- The model -------------------------------------------------------
+
+    def test_weekly_and_one_time_dates(self):
+        weekly = self._busy()
+        once = self._busy(date=self.tomorrow, day_of_week=None)
+        self.assertTrue(all(day.weekday() == self.other_day for day in weekly.dates()))
+        self.assertTrue(4 <= len(weekly.dates()) <= 5)  # every week of a 31-day schedule
+        self.assertEqual(once.dates(), [self.tomorrow])
+        self.assertEqual(once.dates(self.today, self.today), [])
+        self.assertTrue(once.happens_on(self.tomorrow))
+        self.assertTrue(once.overlaps(datetime.time(13, 30), datetime.time(15)))
+        self.assertFalse(once.overlaps(datetime.time(14), datetime.time(15)))  # back to back is fine
+
+    def test_busy_time_is_weekly_or_once_not_both(self):
+        busy = BusyTime(schedule=self.schedule, day_of_week=0, date=self.tomorrow,
+                        start_time=datetime.time(13), end_time=datetime.time(14))
+        with self.assertRaises(ValidationError):
+            busy.full_clean()
+        busy.day_of_week = busy.date = None
+        with self.assertRaises(ValidationError):
+            busy.full_clean()
+
+    def test_label_shows_the_course_for_a_class(self):
+        self.assertEqual(self._busy(course=self.course).get_label(), 'Class (CS 240-001)')
+        self.assertEqual(self._busy(kind=BusyTime.Kind.UNAVAILABLE).get_label(), 'Unavailable')
+
+    # --- Editing on the schedule form --------------------------------------
+
+    def test_schedule_form_has_busy_times_section(self):
+        response = self.client.get(reverse('schedule-update', args=[self.schedule.pk]))
+        self.assertContains(response, 'Busy times')
+        self.assertContains(response, 'data-add-row="busy"')
+        self.assertContains(response, 'name="busy-__prefix__-kind"')
+        # Only the professor's own courses can be picked for a class.
+        courses = response.context['busy_formset'].empty_form.fields['course'].queryset
+        self.assertEqual(list(courses), [self.course])
+
+    def test_add_weekly_and_one_time_busy_times(self):
+        response = self._save_schedule(busy=[
+            {'kind': 'C', 'day_of_week': str(self.other_day), 'start_time': '13:00', 'end_time': '14:15',
+             'course': self.course.pk},
+            {'kind': 'U', 'date': (self.tomorrow + datetime.timedelta(days=7)).isoformat(),
+             'start_time': '15:00', 'end_time': '16:00', 'note': 'Faculty meeting'},
+        ])
+        self.assertRedirects(response, reverse('my-schedules'))
+        weekly, once = self.schedule.busy_times.order_by('date')
+        self.assertEqual((weekly.day_of_week, weekly.course, weekly.end_time),
+                         (self.other_day, self.course, datetime.time(14, 15)))
+        self.assertEqual((once.kind, once.date, once.note),
+                         (BusyTime.Kind.UNAVAILABLE, self.tomorrow + datetime.timedelta(days=7), 'Faculty meeting'))
+        self.assertEqual(response.context['schedules'][0].busy_count, 2)
+
+    def test_busy_time_validation_errors(self):
+        outside = (self.schedule.end_date + datetime.timedelta(days=1)).isoformat()
+        cases = [
+            ({'start_time': '13:00', 'end_time': '14:00'}, 'day_of_week', 'Choose a day of the week, or a single date.'),
+            ({'day_of_week': '1', 'date': self.tomorrow.isoformat(), 'start_time': '13:00', 'end_time': '14:00'},
+             'date', 'Choose either a day of the week or a single date, not both.'),
+            ({'date': outside, 'start_time': '13:00', 'end_time': '14:00'}, 'date', 'Date must fall within the schedule'),
+            ({'day_of_week': '1', 'start_time': '14:00', 'end_time': '13:00'}, 'end_time',
+             'End time must be after the start time.'),
+            ({'day_of_week': '1', 'start_time': '13:00', 'end_time': '14:00', 'course': self.other_course.pk},
+             'course', 'Select a valid choice.'),
+        ]
+        for row, field, message in cases:
+            response = self._save_schedule(busy=[row])
+            errors = response.context['busy_formset'].forms[0].errors.get(field, [])
+            self.assertTrue(any(message in error for error in errors), (row, errors))
+        self.assertFalse(BusyTime.objects.exists())
+
+    def test_blank_busy_row_is_ignored_and_saved_rows_can_be_removed(self):
+        busy = self._busy()
+        response = self._save_schedule(existing_busy=[(busy, True)], busy=[{}])
+        self.assertRedirects(response, reverse('my-schedules'))
+        self.assertFalse(BusyTime.objects.exists())
+
+    def test_overlapping_office_hours_are_saved_with_a_warning(self):
+        response = self._save_schedule(busy=[
+            {'kind': 'C', 'day_of_week': str(self.session_day), 'start_time': '10:30', 'end_time': '11:30',
+             'course': self.course.pk},
+            {'kind': 'U', 'date': (self.tomorrow + datetime.timedelta(days=7)).isoformat(),
+             'start_time': '09:00', 'end_time': '10:15'},
+        ])
+        self.assertRedirects(response, reverse('my-schedules'))
+        self.assertEqual(self.schedule.busy_times.count(), 2)
+        warnings = [str(m) for m in response.context['messages'] if 'Heads up' in str(m)]
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(any(f'Every {self.session} overlaps Class (CS 240-001)' in w for w in warnings))
+        self.assertTrue(any('overlaps Unavailable' in w for w in warnings))
+
+    def test_no_warning_for_a_cancelled_meeting(self):
+        next_week = self.tomorrow + datetime.timedelta(days=7)
+        SessionOverride.objects.create(session=self.session, original_date=next_week, date=next_week,
+                                       start_time=datetime.time(10), end_time=datetime.time(11), is_cancelled=True)
+        response = self._save_schedule(busy=[
+            {'kind': 'U', 'date': next_week.isoformat(), 'start_time': '09:00', 'end_time': '12:00'}])
+        self.assertNotContains(response, 'Heads up')
+
+    def test_changing_one_date_onto_a_busy_time_warns(self):
+        self._busy(kind=BusyTime.Kind.UNAVAILABLE, date=self.tomorrow, day_of_week=None)
+        occurrence = SessionOccurrence(self.office_hours, self.session, self.tomorrow)
+        response = self.client.post(occurrence.get_change_url(), {
+            'date': self.tomorrow.isoformat(), 'start_time': '13:30', 'end_time': '14:30', 'location': ''},
+            follow=True)
+        self.assertContains(response, 'Saved the change')
+        self.assertContains(response, 'overlaps Unavailable')
+        # Cancelling that meeting doesn't warn.
+        response = self.client.post(occurrence.get_change_url(), {
+            'is_cancelled': 'on', 'date': self.tomorrow.isoformat(), 'start_time': '13:30',
+            'end_time': '14:30', 'location': ''}, follow=True)
+        self.assertNotContains(response, 'Heads up')
+
+    # --- Calendars -------------------------------------------------------
+
+    def test_students_see_busy_times_but_not_notes(self):
+        self._busy(kind=BusyTime.Kind.CLASS, day_of_week=self.session_day, course=self.course,
+                   note='Lecture in ISAT 136')
+        self._busy(kind=BusyTime.Kind.UNAVAILABLE, date=self.tomorrow, day_of_week=None, note='Dentist')
+        self.client.force_login(self.student_user)
+        response = self._calendar()
+        busy = [item['busy'] for item in self._week(response) if 'busy' in item]
+        self.assertEqual(len(busy), 2)
+        self.assertEqual(response.context['week_busy_count'], 2)
+        self.assertContains(response, 'Busy: Class (CS 240-001)')
+        self.assertContains(response, 'Busy: Unavailable')
+        self.assertContains(response, 'calendar-block-busy-U')
+        self.assertContains(response, 'Teaching a class')  # the key
+        self.assertNotContains(response, 'Lecture in ISAT 136')
+        self.assertNotContains(response, 'Dentist')
+
+    def test_owner_sees_busy_notes(self):
+        self._busy(kind=BusyTime.Kind.UNAVAILABLE, date=self.tomorrow, day_of_week=None, note='Dentist')
+        self.assertContains(self._calendar(), 'Dentist')
+        self.assertContains(self.client.get(reverse('my-calendar') + f'?week={self.tomorrow:%Y-%m-%d}'), 'Dentist')
+
+    def test_busy_times_from_every_schedule_of_that_professor_show(self):
+        # A class on a different schedule of the same professor still means they're busy.
+        other_schedule = Schedule.objects.create(professor=self.prof, name='Teaching', start_date=self.today,
+                                                 end_date=self.today + datetime.timedelta(days=30))
+        self._busy(schedule=other_schedule, day_of_week=self.session_day)
+        # Another professor's busy time doesn't.
+        self._busy(schedule=self.other_hours.schedule, day_of_week=self.session_day)
+        self.client.force_login(self.student_user)
+        response = self._calendar()
+        self.assertEqual(response.context['week_busy_count'], 1)
+
+    def test_busy_times_and_meetings_are_in_time_order(self):
+        self._busy(day_of_week=self.session_day, start_time=datetime.time(8), end_time=datetime.time(9))
+        self._busy(day_of_week=self.session_day, start_time=datetime.time(15), end_time=datetime.time(16))
+        response = self._calendar()
+        day = next(day for day in response.context['week_days'] if day['date'] == self.tomorrow)
+        self.assertEqual(['busy' if 'busy' in item else 'meeting' for item in day['items']],
+                         ['busy', 'meeting', 'busy'])
+
+    def test_professor_my_calendar_shows_busy_times_but_student_calendar_does_not(self):
+        self._busy(day_of_week=self.session_day)
+        week = f'?week={self.tomorrow:%Y-%m-%d}'
+        self.assertEqual(self.client.get(reverse('my-calendar') + week).context['week_busy_count'], 1)
+        self.client.force_login(self.student_user)
+        self.assertEqual(self.client.get(reverse('my-calendar') + week).context['week_busy_count'], 0)
+
+    def test_busy_week_is_not_shown_as_empty(self):
+        self.office_hours.delete()
+        self._busy(day_of_week=self.session_day)
+        response = self.client.get(reverse('my-calendar') + f'?week={self.tomorrow:%Y-%m-%d}')
+        self.assertNotContains(response, 'Nothing on the calendar this week.')
+
+    # --- JSON export and import ----------------------------------------------
+
+    def _export(self):
+        return self.client.get(reverse('schedule-export-json', args=[self.schedule.pk])).json()
+
+    def _upload(self, data):
+        return self.client.post(reverse('schedule-import'), {
+            'file': SimpleUploadedFile('schedule.json', json.dumps(data).encode(), content_type='application/json'),
+            'name': 'Copy'})
+
+    def test_export_includes_busy_times(self):
+        self._busy(course=self.course, note='Lecture')
+        self._busy(kind=BusyTime.Kind.UNAVAILABLE, date=self.tomorrow, day_of_week=None)
+        busy = sorted(self._export()['busy_times'], key=lambda item: item['kind'])
+        self.assertEqual(busy[0], {
+            'kind': 'Class', 'day_of_week': ScheduleSession.Weekday(self.other_day).label, 'date': None,
+            'start_time': '13:00', 'end_time': '14:00',
+            'course': {'course_number': 'CS 240', 'section': '001'}, 'note': 'Lecture'})
+        self.assertEqual((busy[1]['kind'], busy[1]['day_of_week'], busy[1]['date']),
+                         ('Unavailable', None, self.tomorrow.isoformat()))
+
+    def test_busy_times_round_trip_through_import(self):
+        self._busy(course=self.course, note='Lecture')
+        self._busy(kind=BusyTime.Kind.UNAVAILABLE, date=self.tomorrow, day_of_week=None)
+        data = self._export()
+        self.assertRedirects(self._upload(data), reverse('schedule-import-preview'))
+        preview = self.client.get(reverse('schedule-import-preview'))
+        self.assertEqual(len(preview.context['summary']['busy_times']), 2)
+        self.assertContains(preview, 'Class (CS 240-001)')
+        self.client.post(reverse('schedule-import-preview'), {'confirm': ''})
+        copy = Schedule.objects.get(name='Copy')
+        self.assertEqual(copy.busy_times.count(), 2)
+        self.assertEqual(copy.busy_times.get(kind=BusyTime.Kind.CLASS).course, self.course)
+        again = self.client.get(reverse('schedule-export-json', args=[copy.pk])).json()
+        self.assertEqual(sorted(again['busy_times'], key=str), sorted(data['busy_times'], key=str))
+
+    def test_import_checks_busy_times(self):
+        data = self._export()
+        data['busy_times'] = [
+            {'kind': 'Nap', 'day_of_week': 'Monday', 'start_time': '13:00', 'end_time': '14:00'},
+            {'kind': 'Class', 'day_of_week': 'Monday', 'date': self.tomorrow.isoformat(),
+             'start_time': '13:00', 'end_time': '14:00'},
+            {'kind': 'Class', 'day_of_week': 'Monday', 'start_time': '13:00', 'end_time': '14:00',
+             'course': {'course_number': 'CS 101', 'section': '001'}},  # Grace's course, not Ada's
+            {'kind': 'Unavailable', 'date': '2099-01-01', 'start_time': '13:00', 'end_time': '14:00'},
+        ]
+        errors = self._upload(data).context['form'].errors['file']
+        self.assertTrue(any(e.startswith('Busy time 1: "kind" must be one of') for e in errors))
+        self.assertTrue(any(e.startswith('Busy time 2: give either "day_of_week"') for e in errors))
+        self.assertTrue(any("Busy time 3: you don't teach a course CS 101-001" in e for e in errors))
+        self.assertTrue(any(e.startswith('Busy time 4: 2099-01-01 is outside the schedule') for e in errors))
+        self.assertEqual(Schedule.objects.filter(name='Copy').count(), 0)
+
+    def test_files_without_busy_times_still_import(self):
+        data = self._export()
+        del data['busy_times']
+        self.assertRedirects(self._upload(data), reverse('schedule-import-preview'))
+
+    def test_preview_notices_a_course_deleted_after_upload(self):
+        self._busy(course=self.course)
+        self._upload(self._export())
+        self.course.delete()
+        response = self.client.post(reverse('schedule-import-preview'), {'confirm': ''}, follow=True)
+        self.assertRedirects(response, reverse('schedule-import'))
+        self.assertContains(response, 'A course in this file was deleted')
+        self.assertFalse(Schedule.objects.filter(name='Copy').exists())
+
+    def test_example_file_has_busy_times(self):
+        example = self.client.get(reverse('schedule-example-json')).json()
+        self._upload(example)
+        self.client.post(reverse('schedule-import-preview'), {'confirm': ''})
+        imported = Schedule.objects.get(name='Copy')
+        self.assertEqual(imported.busy_times.filter(kind=BusyTime.Kind.CLASS).count(), 2)
+        self.assertEqual(imported.busy_times.filter(date__isnull=False).count(), 1)
+
+    def test_admin_lists_busy_times(self):
+        self._busy()
+        admin = get_user_model().objects.create_superuser('boss', 'boss@jmu.edu', 'pw')
+        self.client.force_login(admin)
+        self.assertEqual(self.client.get('/admin/officeQueue/busytime/').status_code, 200)
+        self.assertContains(self.client.get(f'/admin/officeQueue/schedule/{self.schedule.pk}/change/'),
+                            'name="busy_times-0-kind"')
