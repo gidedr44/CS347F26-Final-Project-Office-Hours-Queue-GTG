@@ -24,12 +24,18 @@ env.read_env(str(BASE_DIR / ".env"))
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-2sallra+29(r)g*gu+spmw%n^n%#9*%cdylo%^6g=nykw_y94k'
+# On a server, set SECRET_KEY in .env; the default is for local development only.
+SECRET_KEY = env(
+    'SECRET_KEY',
+    default='django-insecure-2sallra+29(r)g*gu+spmw%n^n%#9*%cdylo%^6g=nykw_y94k',
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# True on your laptop by default. Set DEBUG=False (in .env or the environment) to see the
+# custom 404 and 500 pages; the server's .env sets it to False.
+DEBUG = env.bool('DEBUG', default=True)
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
 
 
 # Application definition
