@@ -48,7 +48,7 @@
 <body>
     <div class="container-fluid">
         <div class="row">
-            <div class="col-sm-2 sidebar-column">
+            <nav class="col-sm-2 sidebar-column" aria-label="navigation">
                 {% block sidebar %}
                 <ul class="sidebar-nav">
                     <li><a href="{% url 'index' %}">Home</a></li>
@@ -92,14 +92,14 @@
                     {% endif %}
                 </ul>
                 {% endblock %}
-            </div>
+            </nav>
             <div class="col-sm-10 page-content">
                 {% for message in messages %}
                 <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}" role="alert">
                     {{ message }}
                 </div>
                 {% endfor %}
-                {% block content %}{% endblock %}
+                <main>{% block content %}{% endblock %}</main>
 
                 {% block pagination %}
                 {% if is_paginated %}
