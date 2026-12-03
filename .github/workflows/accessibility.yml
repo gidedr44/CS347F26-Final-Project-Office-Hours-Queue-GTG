@@ -1,0 +1,31 @@
+name: Accessibility
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    env:
+      DEBUG: "False"
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      CANVAS_ENABLED: "False"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - run: uv sync --frozen
+      # Run Python from the virtualenv, not `uv run`: a `uv run` server left
+      # running holds uv's cache lock and breaks setup-uv's cleanup.
+      - uses: hcientist/django-a11y-gh-action@main
+        with:
+          python: .venv/bin/python
+          setup: .venv/bin/python manage.py shell -c "$(cat .github/a11y/seed.py)"
+          app-info: .venv/bin/python manage.py shell -v 0 -c "$(cat .github/a11y/app_info.py)"

@@ -1,0 +1,100 @@
+{
+  "startPaths": [
+    "/",
+    "/accounts/login/",
+    "/accounts/signup/",
+    "/accounts/password/reset/",
+    "/accounts/password/reset/done/",
+    "/accounts/password/reset/key/done/",
+    "/accounts/confirm-email/",
+    "/accounts/inactive/",
+    "/accounts/3rdparty/login/cancelled/",
+    "/accounts/3rdparty/login/error/"
+  ],
+  "ignoreParams": [
+    "next",
+    "week"
+  ],
+  "errorStatus": {
+    "accounts/3rdparty/login/error/": 401
+  },
+  "login": {
+    "url": "/accounts/login/",
+    "usernameField": "login",
+    "passwordField": "password"
+  },
+  "signedIn": {
+    "startPaths": [
+      "/",
+      "/schedules/",
+      "/schedule/import/",
+      "/schedule/help/",
+      "/my-calendar/",
+      "/accounts/email/",
+      "/accounts/password/change/",
+      "/accounts/password/set/",
+      "/accounts/reauthenticate/",
+      "/accounts/3rdparty/"
+    ]
+  },
+  "flows": [
+    "a11y/student.mjs"
+  ],
+  "exclude": [
+    {
+      "route": "admin/*",
+      "skip": true,
+      "why": "Django admin"
+    },
+    {
+      "route": "office-hours/<int:pk>/export.ics",
+      "skip": true,
+      "why": "iCalendar download, not an HTML page"
+    },
+    {
+      "route": "schedule/example.json",
+      "skip": true,
+      "why": "JSON download, not an HTML page"
+    },
+    {
+      "route": "schedule/<int:pk>/export.json",
+      "skip": true,
+      "why": "JSON download, not an HTML page"
+    },
+    {
+      "route": "schedule/import/preview/",
+      "why": "Only reachable after uploading a file (POST); redirects otherwise"
+    },
+    {
+      "route": "accounts/^confirm-email/(?P<key>[-:\\w]+)/$",
+      "why": "Needs a key from a confirmation email"
+    },
+    {
+      "route": "accounts/^password/reset/key/(?P<uidb36>[0-9A-Za-z]+)-(?P<key>.+)/$",
+      "why": "Needs a key from a password-reset email"
+    },
+    {
+      "route": "accounts/login/code/confirm/",
+      "why": "Needs a pending sign-in by emailed code, which is turned off"
+    },
+    {
+      "route": "accounts/3rdparty/signup/",
+      "why": "Needs a pending Google or Canvas sign-in"
+    },
+    {
+      "route": "accounts/social/*",
+      "skip": true,
+      "why": "Old aliases of accounts/3rdparty/ pages"
+    },
+    {
+      "route": "accounts/google/*",
+      "skip": true,
+      "why": "Leaves the site for Google sign-in"
+    },
+    {
+      "route": "accounts/oidc/*",
+      "skip": true,
+      "why": "Leaves the site for Canvas sign-in"
+    }
+  ]
+}
