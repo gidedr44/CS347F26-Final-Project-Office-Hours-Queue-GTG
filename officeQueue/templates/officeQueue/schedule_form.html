@@ -31,7 +31,12 @@
     {% endif %}
     {# Only sessions that are already saved can be removed. #}
     {% with can_remove=session_formset.initial_form_count %}
-      <div class="table-responsive">
+      <div
+        class="table-responsive"
+        tabindex="0"
+        role="region"
+        aria-label="Weekly sessions"
+      >
         <table class="table align-top">
           <thead>
             <tr>
@@ -70,7 +75,12 @@
       </div>
     {% endif %}
     {% with can_remove=busy_formset.initial_form_count %}
-      <div class="table-responsive">
+      <div
+        class="table-responsive"
+        tabindex="0"
+        role="region"
+        aria-label="Busy times"
+      >
         <table class="table align-top">
           <thead>
             <tr>

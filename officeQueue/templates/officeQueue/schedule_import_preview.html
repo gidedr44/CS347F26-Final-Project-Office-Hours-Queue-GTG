@@ -50,7 +50,12 @@
   </div>
 
   {% if change_rows %}
-    <div class="table-responsive">
+    <div
+        class="table-responsive"
+        tabindex="0"
+        role="region"
+        aria-label="Date changes preview"
+    >
       <table class="table table-sm">
         <caption>{% if more_rows %}The first {{ change_rows|length }} of {{ summary.changes|length }} date changes.{% else %}All date changes.{% endif %}</caption>
         <thead>

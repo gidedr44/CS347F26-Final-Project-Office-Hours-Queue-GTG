@@ -11,44 +11,13 @@
     <!-- Add additional CSS in static file -->
     {% load static %}
     <link rel="stylesheet" href="{% static 'css/styles.css' %}">
-    <style>
-        @media (max-width: 575.98px) {
-            .sidebar-column {
-                background-color: #f8f9fa;
-                border-bottom: 1px solid #dee2e6;
-                padding-top: 0.25rem;
-                padding-bottom: 0.25rem;
-            }
-
-            .sidebar-nav {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 0rem 0.5rem;
-                margin: 0;
-            }
-
-            .sidebar-nav li {
-                min-width: 0;
-            }
-
-            .sidebar-nav a,
-            #logout-form button {
-                display: inline-block;
-                padding: 0.15rem 0;
-            }
-
-            .page-content {
-                padding-top: .75rem;
-            }
-        }
-    </style>
 </head>
 
 <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <div class="container-fluid">
         <div class="row">
-            <nav class="col-sm-2 sidebar-column" aria-label="navigation">
+            <nav class="col-sm-2 sidebar-column desktop-sidebar d-none d-sm-block" aria-label="Primary navigation">
                 {% block sidebar %}
                 <ul class="sidebar-nav">
                     <li><a href="{% url 'index' %}">Home</a></li>
@@ -92,6 +61,114 @@
                     {% endif %}
                 </ul>
                 {% endblock %}
+            </nav>
+            <nav class="col-12 mobile-sidebar d-block d-sm-none" aria-label="Mobile navigation">
+                <ul class="mobile-nav-list">
+                    <!-- Home stays visible -->
+                    <li>
+                        <a href="{% url 'index' %}">Home</a>
+                    </li>
+
+                    <!-- Navigation dropdown -->
+                    <li>
+                        <details>
+                            <summary>Navigation</summary>
+                            <ul>
+                                {% if user.profile.is_professor %}
+                                <li>
+                                    <a href="{% url 'my-office-hours' %}">My office hours</a>
+                                </li>
+                                <li>
+                                    <a href="{% url 'my-calendar' %}">My calendar</a>
+                                </li>
+                                <li>
+                                    <a href="{% url 'my-schedules' %}">My schedules</a>
+                                </li>
+                                {% else %}
+                                <li>
+                                    <a href="{% url 'professors' %}">Find a professor</a>
+                                </li>
+                                <li>
+                                    <a href="{% url 'courses' %}">All courses</a>
+                                </li>
+                                {% if user.is_authenticated %}
+                                <li>
+                                    <a href="{% url 'my-calendar' %}">My calendar</a>
+                                </li>
+                                {% endif %}
+                                {% endif %}
+                            </ul>
+                        </details>
+                    </li>
+
+                    {% if user.is_authenticated %}
+                    <!-- Account dropdown -->
+                    <li>
+                        <details>
+                            <summary>Account</summary>
+                            <ul>
+                                <li>User: {{ user.get_username }}</li>
+
+                                {% if user.profile %}
+                                <li>
+                                    <a href="{{ user.profile.get_absolute_url }}">My profile</a>
+                                </li>
+                                {% endif %}
+
+                                {% if not user.profile.is_professor %}
+                                <li>
+                                    <a href="{% url 'my-reservations' %}">My reservations</a>
+                                </li>
+                                {% endif %}
+
+                                {% if perms.officeQueue.can_manage_queue %}
+                                <li>
+                                    <a href="{% url 'my-queue' %}">Live queue</a>
+                                </li>
+                                {% endif %}
+
+                                {% if perms.officeQueue.add_schedule %}
+                                <li>
+                                    <a href="{% url 'schedule-create' %}">New schedule</a>
+                                </li>
+                                {% endif %}
+
+                                {% if perms.officeQueue.add_officehours %}
+                                <li>
+                                    <a href="{% url 'office-hours-create' %}">Add office hours</a>
+                                </li>
+                                {% endif %}
+                            </ul>
+                        </details>
+                    </li>
+
+                    <!-- Logout stays visible -->
+                    <li>
+                        <form method="post" action="{% url 'account_logout' %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-link mobile-logout">
+                                Logout
+                            </button>
+                        </form>
+                    </li>
+
+                    {% else %}
+                    <!-- Login and signup for logged-out users -->
+                    <li>
+                        <details>
+                            <summary>Account</summary>
+                            <ul>
+                                <li>
+                                    <a href="{% url 'account_login' %}?next={{ request.path }}">Login</a>
+                                </li>
+                                <li>
+                                    <a href="{% url 'account_signup' %}">Sign up</a>
+                                </li>
+                            </ul>
+                        </details>
+                    </li>
+                    {% endif %}
+                </ul>
             </nav>
             <div class="col-sm-10 page-content">
                 {% for message in messages %}

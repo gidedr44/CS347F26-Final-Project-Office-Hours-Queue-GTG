@@ -74,3 +74,123 @@
 .calendar-add:focus { background: #0d6efd; color: #fff; }
 .calendar-block { clear: both; }
 .calendar-block .calendar-queue-count { font-weight: 600; }
+
+/* Skip links to skip to main content when tabbing*/
+.skip-link {
+    position: absolute;
+    top: -100px;
+    left: 0.5rem;
+    z-index: 1050;
+    padding: 0.5rem 1rem;
+    background: #fff;
+    color: #000;
+    border: 2px solid #000;
+}
+
+.skip-link:focus {
+    top: 0.5rem;
+}
+
+@media (max-width: 575.98px) {
+    .mobile-sidebar {
+        display: block;
+        width: 100%;
+        background-color: #ffffff;
+        border-bottom: 1px solid #dee2e6;
+        padding: 0.25rem;
+    }
+
+    .mobile-nav-list {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .mobile-nav-list > li {
+        flex: 0 1 auto;
+        min-width: 0;
+    }
+
+    .mobile-nav-list > li > a,
+    .mobile-logout {
+        display: block;
+        width: auto;
+        padding: 0.5rem;
+        text-align: center;
+        text-decoration: none;
+        color: #212529;
+        white-space: nowrap;
+        font-size: 0.875rem;
+    }
+
+    .mobile-nav-list summary {
+        display: block;
+        padding: 0.5rem;
+        cursor: pointer;
+        font-weight: 600;
+        color: #212529;
+        list-style: none;
+        white-space: nowrap;
+        font-size: 0.875rem;
+    }
+
+    .mobile-nav-list summary::after {
+        content: "▾";
+        margin-left: 0.25rem;
+    }
+
+    .mobile-nav-list details[open] > summary::after {
+        content: "▴";
+    }
+
+    .mobile-nav-list details ul {
+        position: absolute;
+        z-index: 1050;
+        min-width: 12rem;
+        margin: 0;
+        padding: 0.25rem 0;
+        list-style: none;
+        background-color: #ffffff;
+        border: 1px solid #dee2e6;
+        border-radius: 0.25rem;
+        box-shadow: 0 0.25rem 0.5rem rgba(0, 0, 0, 0.1);
+    }
+
+    .mobile-nav-list details ul li a {
+        display: block;
+        padding: 0.75rem 1rem;
+        color: #212529;
+        text-decoration: none;
+    }
+
+    .mobile-nav-list a:hover,
+    .mobile-nav-list summary:hover {
+        background-color: #e9ecef;
+    }
+
+    .mobile-nav-list a:focus-visible,
+    .mobile-nav-list summary:focus-visible,
+    .mobile-logout:focus-visible {
+        outline: 3px solid #0d6efd;
+        outline-offset: -3px;
+    }
+
+    .mobile-logout {
+        border: 0;
+        border-radius: 0;
+    }
+
+    .mobile-nav-list details {
+        position: relative;
+    }
+
+    .page-content {
+        padding-top: 0.75rem;
+    }
+}
