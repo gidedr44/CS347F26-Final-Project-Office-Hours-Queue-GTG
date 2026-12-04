@@ -35,7 +35,12 @@
   <p class="text-muted">Nothing on the calendar this week.</p>
 {% endif %}
 
-<div class="table-responsive">
+<div
+    class="table-responsive"
+    tabindex="0"
+    role="region"
+    aria-label="Weekly office hours calendar. Scroll to view all dats."
+>
   <table class="table table-bordered week-calendar">
     <caption class="visually-hidden">Office hours for the week of {{ week_start|date:"F j, Y" }}</caption>
     <thead>
