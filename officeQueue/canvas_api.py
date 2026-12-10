@@ -183,7 +183,7 @@ def sync_professor_canvas_courses(user):
                     course_name=course_name,
                     course_number=course_number,
                     section=section,
-                    # professor=profile,
+                    professor=profile,
                     department=profile.department,
                 )
             created_count += 1
