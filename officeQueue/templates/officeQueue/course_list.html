@@ -16,4 +16,7 @@
   {% else %}
     <p>There are no courses yet.</p>
   {% endif %}
+  {% if perms.officeQueue.add_course %}
+    <a href="{% url 'course-create' %}?next={{ request.get_full_path|urlencode }}">Create New Course</a>
+  {% endif %}
 {% endblock %}
