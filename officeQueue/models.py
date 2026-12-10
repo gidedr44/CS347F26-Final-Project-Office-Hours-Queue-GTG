@@ -57,8 +57,8 @@ class UserAccounts(models.Model):
 
     class Meta:
         ordering = ['name']
-        verbose_name = 'user account'
-        verbose_name_plural = 'user accounts'
+        verbose_name = 'User Profile'
+        verbose_name_plural = 'User Profiles'
 
     def __str__(self):
         return self.name
@@ -80,10 +80,14 @@ class Course(models.Model):
     """A class section taught by a professor."""
     course_name = models.CharField(max_length=200, help_text="e.g. Data Structures and Algorithms")
     course_number = models.CharField(max_length=20, help_text="e.g. CS 240")
+    # course id should only be used for backend
+    course_id = models.PositiveBigIntegerField(unique=True, null=True, blank=True)
     section = models.CharField(max_length=10, help_text="e.g. 001")
     professor = models.ForeignKey(
         UserAccounts, on_delete=models.CASCADE, related_name='courses',
         limit_choices_to={'role': UserAccounts.Role.PROFESSOR})
+    student = models.ManyToManyField(UserAccounts, blank=True, related_name='student_courses',
+                                limit_choices_to={'role': UserAccounts.Role.STUDENT})
     department = models.ForeignKey(
         Department, on_delete=models.SET_NULL, null=True, blank=True, related_name='courses')
 

@@ -17,7 +17,7 @@ from django.utils.translation import gettext as _, ngettext
 from django.views import generic
 from django.contrib.auth import logout
 
-from . import schedule_io
+from . import schedule_io, canvas_api
 from .forms import (BusyTimeFormSet, CourseForm, IcsImportForm, JoinQueueForm, OfficeHoursCourseFilterForm, OfficeHoursForm,
                     QueueEntryStatusForm, ScheduleForm, ScheduleImportForm, ScheduleSessionFormSet,
                     SessionOverrideForm, ProfileProfessorUpdateForm, ProfileStudentUpdateForm, AccountDeleteForm)
@@ -94,6 +94,10 @@ class AccountDetailView(generic.DetailView):
                 _office_hours_with_sessions().filter(professor=account))
         else:
             context['queue_entries'] = _upcoming_entries(account.queue_entries)
+        # TEST CODE ONLY
+        # if self.request.user == self.object.user and self.object.is_student:
+        #     context.update(canvas_api.fetch_favorite_courses_debug(self.request.user))
+        # TESTING
         return context
 
 
@@ -524,36 +528,6 @@ class ProfileStudentUpdate(LoginRequiredMixin, generic.UpdateView):
         )
 
     def form_valid(self, form):
-        series = self.object.series
-        if form.cleaned_data.get('apply_to') == FOLLOWING_BLOCKS:
-            blocks = self.object.following_in_series()
-        else:
-            blocks = CalendarBlock.objects.filter(pk=self.object.pk)
-        count = blocks.count()
-        with transaction.atomic():
-            blocks.delete()
-            # Don't leave behind a series with no blocks in it.
-            if series is not None and not series.blocks.exists():
-                series.delete()
-        if count > 1:
-            messages.success(self.request, _('Deleted %(count)d blocks from this series.') % {'count': count})
-        return HttpResponseRedirect(self.get_success_url())
-
-
-class ProfileStudentUpdate(LoginRequiredMixin, generic.UpdateView):
-    """Allow a student to edit their own profile."""
-    model = UserAccounts
-    form_class = ProfileStudentUpdateForm
-
-    # This function shouldn't trigger unless their is the bug
-    # where the user can reach this page without signing in
-    def get_queryset(self):
-        return UserAccounts.objects.filter(
-            user=self.request.user,
-            role=UserAccounts.Role.STUDENT,
-        )
-
-    def form_valid(self, form):
         messages.success(self.request, _('Your profile has been updated.'))
         return super().form_valid(form)
 
@@ -933,3 +907,7 @@ def schedule_example_json(request):
     response = JsonResponse(schedule_io.example_schedule(timezone.localdate()), json_dumps_params={'indent': 2})
     response['Content-Disposition'] = 'attachment; filename="example-office-hours.json"'
     return response
+
+
+# Canvas API --------------------------------------
+# Everything canvas api related goes here

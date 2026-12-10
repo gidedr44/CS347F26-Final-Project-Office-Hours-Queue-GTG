@@ -155,10 +155,11 @@ ACCOUNT_SIGNUP_FIELDS = ['email*', 'username*', 'password1*', 'password2*']
 ACCOUNT_EMAIL_VERIFICATION = 'mandatory'
 
 # Redirect to home URL after login (Default redirects to /accounts/profile/)
-LOGIN_REDIRECT_URL = '/'
+LOGIN_REDIRECT_URL = 'index'
 
 # Third Party Account Providers
 SOCIALACCOUNT_PROVIDERS = {}
+SOCIALACCOUNT_STORE_TOKENS = True
 
 GOOGLE_CLIENT_ID = env.str('GOOGLE_CLIENT_ID', default='')
 if GOOGLE_CLIENT_ID:
@@ -174,7 +175,7 @@ if GOOGLE_CLIENT_ID:
     }
 
 if env.bool('CANVAS_ENABLED', default=False):
-    CANVAS_PROXY = env.str('CANVAS_PROXY')
+    CANVAS_PROXY = env.str('CANVAS_PROXY_URL', default='')
     SOCIALACCOUNT_PROVIDERS['openid_connect'] = {
         'APPS': [
             {
@@ -189,8 +190,8 @@ if env.bool('CANVAS_ENABLED', default=False):
                     'uid_field': 'id',
                     'openid_configuration_overrides': {
                         'userinfo_endpoint': f'{CANVAS_PROXY}/api/v1/users/self/profile',
+                        'token_endpoint': f'{CANVAS_PROXY}/login/oauth2/token?replace_tokens=1',
                     },
-                    "auth_params": {"replace_tokens": "1"},
                 },
             },
         ],

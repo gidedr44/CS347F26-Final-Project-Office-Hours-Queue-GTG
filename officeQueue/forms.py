@@ -9,6 +9,10 @@ from . import schedule_io
 from .models import (BusyTime, Course, OfficeHourQueue, OfficeHours, Schedule, ScheduleSession, SessionOverride,
                      UserAccounts)
 
+from django.contrib.auth import get_user_model
+
+User = get_user_model()
+
 
 class BootstrapFormMixin:
     """Give every widget Bootstrap's form classes so forms match the rest of the site."""

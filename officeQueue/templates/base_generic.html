@@ -56,7 +56,11 @@
                         </form>
                     </li>
                     {% else %}
+                    {% if '/accounts/' in request.path %}
+                    <li><a href="{% url 'account_login' %}">Login</a></li>
+                    {% else %}
                     <li><a href="{% url 'account_login' %}?next={{ request.path }}">Login</a></li>
+                    {% endif %}
                     <li><a href="{% url 'account_signup' %}">Sign up</a></li>
                     {% endif %}
                 </ul>

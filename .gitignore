@@ -231,3 +231,6 @@ __marimo__/
 
 #static files
 staticfiles/
+
+# .vscode stuff that was used for testing
+.vscode

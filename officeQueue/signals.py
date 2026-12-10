@@ -4,6 +4,16 @@ from django.dispatch import receiver
 
 from .models import UserAccounts
 
+import requests
+from django.contrib.auth.signals import user_logged_in
+from django.dispatch import receiver
+from allauth.socialaccount.models import SocialToken
+
+import logging
+from . import canvas_api
+
+logger = logging.getLogger(__name__)
+
 
 @receiver(post_save, sender=settings.AUTH_USER_MODEL)
 def create_user_profile(sender, instance, created, raw=False, **kwargs):
@@ -17,3 +27,14 @@ def create_user_profile(sender, instance, created, raw=False, **kwargs):
                 'email': instance.email,
             },
         )
+
+
+@receiver(user_logged_in)
+def sync_courses_on_login(sender, request, user, **kwargs):
+    if not canvas_api.has_canvas_token(user):
+        return
+    try:
+        canvas_api.sync_user_canvas_courses(user)
+    except Exception:
+        # Never block a user from logging in if Canvas is temporarily down
+        logger.exception('Failed to sync Canvas courses on login for user %s', user.pk)

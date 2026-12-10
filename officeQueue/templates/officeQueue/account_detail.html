@@ -51,6 +51,46 @@
     {% if account.class_year %}<p><strong>Class year:</strong> {{ account.class_year }}</p>{% endif %}
 
     <div class="ms-4 mt-4">
+      <h2>Courses</h2>
+      <ul>
+        {% for course in account.student_courses.all %}
+          <li><a href="{{ course.get_absolute_url }}">{{ course }}</a></li>
+        {% empty %}
+          <li>No courses listed.</li>
+        {% endfor %}
+      </ul>
+
+      {% comment "Code below is used to test if the Canvas API works" %}
+      <h2>Canvas Favorite Courses (API Test)</h2>
+      {% if canvas_error %}
+        <p class="text-danger"><strong>Canvas error:</strong> {{ canvas_error }}</p>
+      {% else %}
+        {% if canvas_profile %}
+          <p>
+            <strong>Signed in as:</strong> {{ canvas_profile.name }} ({{ canvas_profile.id }})
+            {% if canvas_token_source %}
+              <small class="text-muted">[via {{ canvas_token_source }}]</small>
+            {% endif %}
+          </p>
+        {% endif %}
+        <ul>
+          {% for c in canvas_courses %}
+            <li>
+              <strong>{{ c.course_code|default:"No code" }}</strong> — {{ c.name }}
+              <small class="text-muted">(ID: {{ c.id }})</small>
+            </li>
+          {% empty %}
+            <li>No favorite courses returned from Canvas.</li>
+          {% endfor %}
+        </ul>
+        {% if canvas_how %}
+          <p class="text-muted">
+            <small>{{ canvas_courses|length }} favorite course(s), via {{ canvas_how }}</small>
+          </p>
+        {% endif %}
+      {% endif %}
+      {% endcomment %}
+
       <h2>Upcoming reservations</h2>
       <ul>
         {% for entry in queue_entries %}
