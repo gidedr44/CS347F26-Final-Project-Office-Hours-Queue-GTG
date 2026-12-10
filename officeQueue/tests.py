@@ -1,5 +1,4 @@
 import datetime
-import json
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
@@ -1092,20 +1091,21 @@ class ScheduleImportExportTests(TestCase):
         self.client.force_login(self.prof_user)
 
     def _export(self, schedule=None):
-        response = self.client.get(reverse('schedule-export-json', args=[(schedule or self.schedule).pk]))
+        """The schedule exported as an .ics file, as bytes."""
+        response = self.client.get(reverse('schedule-export-ics', args=[(schedule or self.schedule).pk]))
         self.assertEqual(response.status_code, 200)
-        return response.json()
+        return response.content
 
-    def _upload(self, data, name='', filename='schedule.json'):
-        content = data if isinstance(data, bytes) else json.dumps(data).encode()
+    def _upload(self, content, name='Spring copy', filename='schedule.ics',
+                start_date='2026-11-01', end_date='2026-12-15', keyword=''):
         return self.client.post(reverse('schedule-import'), {
-            'file': SimpleUploadedFile(filename, content, content_type='application/json'),
-            'name': name,
+            'file': SimpleUploadedFile(filename, content, content_type='text/calendar'),
+            'name': name, 'start_date': start_date, 'end_date': end_date, 'keyword': keyword,
         })
 
-    def _import(self, data, name=''):
-        """Upload a file and confirm it on the preview page; returns the confirm response."""
-        upload = self._upload(data, name=name)
+    def _import(self, content, name='Spring copy'):
+        """Upload an .ics file and confirm it on the preview page; returns the confirm response."""
+        upload = self._upload(content, name=name)
         self.assertRedirects(upload, reverse('schedule-import-preview'))
         return self.client.post(reverse('schedule-import-preview'), {'confirm': ''})
 
@@ -1122,21 +1122,21 @@ class ScheduleImportExportTests(TestCase):
         self.client.logout()
         for url in (reverse('my-schedules'), reverse('schedule-import'),
                     reverse('office-hours-calendar', args=[self.office_hours.pk]),
-                    reverse('schedule-export-json', args=[self.schedule.pk]),
+                    reverse('schedule-export-ics', args=[self.schedule.pk]),
                     reverse('office-hours-export-ics', args=[self.office_hours.pk]),
                     reverse('my-calendar')):
             response = self.client.get(url)
             self.assertRedirects(response, '/accounts/login/?next=' + url,
                                  fetch_redirect_response=False, msg_prefix=url)
 
-    def test_students_cannot_list_import_or_export_json(self):
+    def test_students_cannot_list_import_or_export_schedules(self):
         self.client.force_login(self.student_user)
         for url in (reverse('my-schedules'), reverse('schedule-import'),
-                    reverse('schedule-export-json', args=[self.schedule.pk])):
+                    reverse('schedule-export-ics', args=[self.schedule.pk])):
             self.assertEqual(self.client.get(url).status_code, 403, url)
 
-    def test_other_professors_cannot_export_json(self):
-        response = self.client.get(reverse('schedule-export-json', args=[self.other_schedule.pk]))
+    def test_other_professors_cannot_export_a_schedule(self):
+        response = self.client.get(reverse('schedule-export-ics', args=[self.other_schedule.pk]))
         self.assertEqual(response.status_code, 404)
 
     def test_import_requires_permission(self):
@@ -1150,7 +1150,7 @@ class ScheduleImportExportTests(TestCase):
         response = self._calendar()
         self.assertTrue(response.context['can_edit'])
         self.assertEqual(response.context['week_meeting_count'], 2)
-        self.assertContains(response, reverse('schedule-export-json', args=[self.schedule.pk]))
+        self.assertContains(response, reverse('office-hours-export-ics', args=[self.office_hours.pk]))
         self.assertContains(response, 'Edit weekly sessions')
         # The moved Wednesday shows at its new time and place.
         self.assertContains(response, '2:00–3:00 PM')
@@ -1163,7 +1163,7 @@ class ScheduleImportExportTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.context['can_edit'])
         self.assertEqual(response.context['week_meeting_count'], 2)
-        self.assertNotContains(response, reverse('schedule-export-json', args=[self.schedule.pk]))
+        self.assertNotContains(response, 'Edit weekly sessions')
         self.assertNotContains(response, 'calendar-add')
         self.assertNotContains(response, 'waiting')
         self.assertContains(response, reverse('office-hours-export-ics', args=[self.office_hours.pk]))
@@ -1268,15 +1268,16 @@ class ScheduleImportExportTests(TestCase):
         self.assertContains(listing, 'All schedules')
         self.assertTrue(self._calendar().context['can_edit'])
         self.assertEqual(self.client.get(
-            reverse('schedule-export-json', args=[self.other_schedule.pk])).status_code, 200)
+            reverse('schedule-export-ics', args=[self.other_schedule.pk])).status_code, 200)
         self.assertEqual(self.client.get(reverse('schedule-import')).status_code, 200)
 
     def test_my_schedules_lists_only_own_with_links(self):
         response = self.client.get(reverse('my-schedules'))
         self.assertContains(response, 'Fall 2026 Office Hours')
         self.assertNotContains(response, 'Grace Fall')
-        self.assertContains(response, reverse('schedule-export-json', args=[self.schedule.pk]))
+        self.assertContains(response, reverse('schedule-export-ics', args=[self.schedule.pk]))
         self.assertContains(response, reverse('schedule-import'))
+        self.assertNotContains(response, 'JSON')
         listed = response.context['schedules'][0]
         self.assertEqual((listed.change_count, listed.office_hours_count), (2, 1))
 
@@ -1372,87 +1373,59 @@ class ScheduleImportExportTests(TestCase):
         self.assertEqual(entry.session_date, occurrence.scheduled_date)
         self.assertContains(self.client.get(occurrence.get_absolute_url()), 'Moved?')
 
-    # --- JSON export -----------------------------------------------------
+    # --- Schedule .ics export --------------------------------------------
 
-    def test_export_json_is_a_download_without_database_ids(self):
-        response = self.client.get(reverse('schedule-export-json', args=[self.schedule.pk]))
-        self.assertEqual(response['Content-Type'], 'application/json')
-        self.assertIn('attachment; filename="fall-2026-office-hours.json"', response['Content-Disposition'])
-        data = response.json()
-        self.assertEqual((data['format'], data['version']), ('officequeue-schedule', 2))
-        self.assertEqual(data['schedule'], {'name': 'Fall 2026 Office Hours', 'start_date': '2026-11-01',
-                                            'end_date': '2026-12-15'})
-        self.assertEqual(data['sessions'], [
-            {'id': 1, 'day_of_week': 'Monday', 'start_time': '10:00', 'end_time': '11:00', 'location': ''},
-            {'id': 2, 'day_of_week': 'Wednesday', 'start_time': '10:00', 'end_time': '11:00',
-             'location': 'Room 101; "B", upstairs'},
-        ])
-        self.assertEqual(data['date_changes'], [
-            {'session': 2, 'original_date': '2026-11-25', 'date': '2026-11-25', 'start_time': '14:00',
-             'end_time': '15:00', 'location': 'Zoom', 'cancelled': False},
-            {'session': 1, 'original_date': '2026-11-30', 'date': '2026-11-30', 'start_time': '10:00',
-             'end_time': '11:00', 'location': '', 'cancelled': True},
-        ])
+    def test_schedule_export_is_an_ics_download(self):
+        response = self.client.get(reverse('schedule-export-ics', args=[self.schedule.pk]))
+        self.assertEqual(response['Content-Type'], 'text/calendar; charset=utf-8')
+        self.assertIn('attachment; filename="fall-2026-office-hours.ics"', response['Content-Disposition'])
+        text = response.content.decode()
+        self.assertTrue(text.startswith('BEGIN:VCALENDAR\r\n'))
+        # 7 Mondays and 6 Wednesdays from 11/1 to 12/15, less the cancelled Monday.
+        self.assertEqual(text.count('BEGIN:VEVENT'), 12)
+        self.assertIn('DTSTART:20261123T150000Z', text)  # 10 AM in New York
+        self.assertIn('DTSTART:20261125T190000Z', text)  # the Wednesday moved to 2 PM
+        self.assertNotIn('DTSTART:20261130', text)        # the cancelled Monday
+        # Monday has no location of its own, so it uses the office hours' one.
+        self.assertIn('LOCATION:ENGEO 2125', text)
+        self.assertIn(r'LOCATION:Room 101\; "B"\, upstairs', text)
+        self.assertIn('LOCATION:Zoom', text)
+        self.assertTrue(all(len(line.encode()) <= 75 for line in text.split('\r\n')))
 
-    # --- JSON import -----------------------------------------------------
+    def test_schedule_export_works_before_any_office_hours_use_it(self):
+        bare = Schedule.objects.create(professor=self.prof, name='Bare', start_date=self.monday,
+                                       end_date=self.monday + datetime.timedelta(days=6))
+        ScheduleSession.objects.create(schedule=bare, day_of_week=0, start_time=datetime.time(9),
+                                       end_time=datetime.time(10))
+        text = self._export(bare).decode()
+        self.assertEqual(text.count('BEGIN:VEVENT'), 1)
+        self.assertNotIn('LOCATION', text)
+
+    # --- .ics import, round trip ------------------------------------------
 
     def test_export_then_import_round_trip(self):
-        data = self._export()
-        response = self._import(data, name='Spring copy')
+        response = self._import(self._export())
         new = Schedule.objects.get(name='Spring copy')
         self.assertRedirects(response, f"{reverse('office-hours-create')}?schedule={new.pk}",
                              fetch_redirect_response=False)
         self.assertEqual(new.professor, self.prof)
-        self.assertEqual(new.sessions.count(), 2)
-        self.assertEqual(SessionOverride.objects.filter(session__schedule=new).count(), 2)
-        # The imported schedule exports to the same sessions and changes.
-        again = self._export(new)
-        self.assertEqual((again['sessions'], again['date_changes']), (data['sessions'], data['date_changes']))
+        sessions = [(s.day_of_week, s.start_time, s.end_time) for s in new.sessions.all()]
+        self.assertEqual(sessions, [(0, datetime.time(10), datetime.time(11)),
+                                    (2, datetime.time(10), datetime.time(11))])
+        self.assertEqual(new.sessions.get(day_of_week=2).location, 'Room 101; "B", upstairs')
+        # The cancelled Monday comes back cancelled. The moved Wednesday was a one-off at a
+        # different time, so that week is cancelled for the weekly session (and the preview says so).
+        cancelled = SessionOverride.objects.filter(session__schedule=new, is_cancelled=True)
+        self.assertEqual(sorted(change.original_date for change in cancelled),
+                         [datetime.date(2026, 11, 25), datetime.date(2026, 11, 30)])
         # The office hours form that follows has the new schedule picked.
         self.assertEqual(self.client.get(response.url).context['form'].initial['schedule'], str(new.pk))
 
-    def test_import_keeps_file_name_when_no_new_name(self):
-        self._import(self._export())
-        self.assertEqual(Schedule.objects.filter(professor=self.prof, name='Fall 2026 Office Hours').count(), 2)
-
-    def test_import_lists_every_problem(self):
-        data = self._export()
-        data['sessions'][0]['end_time'] = '09:00'
-        data['sessions'][1]['day_of_week'] = 'Someday'
-        data['date_changes'] = [
-            {'session': 1, 'original_date': '2027-05-03', 'start_time': '10:00', 'end_time': '11:00'},
-            {'session': 1, 'original_date': 'tomorrow', 'start_time': '10:00', 'end_time': '11:00'},
-        ]
-        errors = self._upload(data).context['form'].errors['file']
-        self.assertIn('Session 1: the end time must be after the start time.', errors)
-        self.assertTrue(any(e.startswith('Session 2: "day_of_week" must be a day name') for e in errors))
-        # Session 1 has problems, so changes to it can't be checked against it.
-        self.assertTrue(any('Date change 1: session 1 is not listed' in e for e in errors))
-        self.assertTrue(any('"tomorrow" is not a date' in e for e in errors))
-
-    def test_import_rejects_date_changes_that_dont_fit_the_session(self):
-        data = self._export()
-        data['date_changes'] = [
-            {'session': 1, 'original_date': '2026-11-24', 'start_time': '10:00', 'end_time': '11:00'},  # a Tuesday
-            {'session': 1, 'original_date': '2027-05-03', 'start_time': '10:00', 'end_time': '11:00'},
-            {'session': 7, 'original_date': '2026-11-23', 'start_time': '10:00', 'end_time': '11:00'},
-        ]
-        errors = self._upload(data).context['form'].errors['file']
-        self.assertTrue(any('session 1 meets on Mondays, but 2026-11-24 is a Tuesday' in e for e in errors))
-        self.assertTrue(any('2027-05-03 is outside the schedule' in e for e in errors))
-        self.assertTrue(any('Date change 3: session 7 is not listed' in e for e in errors))
-
-    def test_import_rejects_files_that_are_not_schedules(self):
-        cases = [
-            (b'not json at all', 'is not valid JSON'),
-            (b'\xff\xfe\x00binary', 'is not a text file'),
-            (json.dumps({'hello': 'world'}).encode(), "isn&#x27;t an office hours schedule file"),
-            (json.dumps({'format': 'officequeue-schedule', 'version': 1}).encode(), 'format version 1'),
-            (json.dumps({'format': 'officequeue-schedule', 'version': 2, 'schedule': {}, 'sessions': []}).encode(),
-             'no weekly sessions'),
-        ]
-        for content, message in cases:
-            self.assertContains(self._upload(content), message, msg_prefix=repr(content))
+    def test_import_rejects_files_that_are_not_calendars(self):
+        for content in (b'not a calendar at all', b'BEGIN:VEVENT\r\nEND:VEVENT\r\n'):
+            response = self._upload(content)
+            self.assertEqual(response.status_code, 200, content)
+            self.assertTrue(response.context['form'].errors['file'], content)
         self.assertEqual(Schedule.objects.count(), 2)
 
     # --- Import preview (step 2) ------------------------------------------
@@ -1463,13 +1436,12 @@ class ScheduleImportExportTests(TestCase):
         self.assertEqual(Schedule.objects.count(), before)
         response = self.client.get(reverse('schedule-import-preview'))
         self.assertContains(response, 'Spring copy')
-        self.assertContains(response, 'schedule.json')
+        self.assertContains(response, 'schedule.ics')
         summary = response.context['summary']
         self.assertEqual([session['label'] for session in summary['sessions']],
                          ['Monday 10:00 AM – 11:00 AM', 'Wednesday 10:00 AM – 11:00 AM'])
-        self.assertEqual((summary['cancelled_count'], summary['moved_count']), (1, 1))
-        self.assertEqual(summary['meeting_count'], 13)  # 7 Mondays and 6 Wednesdays from 11/1 to 12/15
-        self.assertContains(response, '1 cancelled, 1 moved or changed')
+        self.assertEqual(summary['cancelled_count'], 2)
+        self.assertTrue(any('one-time' in note for note in response.context['notes']))
 
     def test_preview_cancel_saves_nothing(self):
         before = Schedule.objects.count()
@@ -1485,21 +1457,14 @@ class ScheduleImportExportTests(TestCase):
     def test_preview_without_upload_goes_back_to_import(self):
         self.assertRedirects(self.client.get(reverse('schedule-import-preview')), reverse('schedule-import'))
 
-    # --- Help page and example file -----------------------------------------
+    # --- Help page ---------------------------------------------------------
 
-    def test_help_page_and_example_file(self):
+    def test_help_page_explains_ics_only(self):
         response = self.client.get(reverse('schedule-help'))
         self.assertContains(response, 'Importing and exporting schedules')
-        self.assertContains(response, reverse('schedule-example-json'))
-        example = self.client.get(reverse('schedule-example-json'))
-        self.assertIn('example-office-hours.json', example['Content-Disposition'])
-        self.assertEqual(example.json()['format'], 'officequeue-schedule')
-
-    def test_example_file_imports_cleanly(self):
-        self._import(self.client.get(reverse('schedule-example-json')).json())
-        imported = Schedule.objects.get(name='Example Office Hours')
-        self.assertEqual(imported.sessions.count(), 2)
-        self.assertEqual(SessionOverride.objects.filter(session__schedule=imported).count(), 2)
+        self.assertContains(response, 'Import &amp; export')  # how to get a file out of Google Calendar
+        self.assertContains(response, reverse('schedule-import'))
+        self.assertNotContains(response, 'JSON')
 
     # --- .ics export -----------------------------------------------------
 
@@ -1618,7 +1583,7 @@ class IcsImportTests(TestCase):
                 'keyword': 'office hours'}
         data.update(fields)
         data['file'] = SimpleUploadedFile('work.ics', content.encode(), content_type='text/calendar')
-        return self.client.post(reverse('schedule-import-ics'), data)
+        return self.client.post(reverse('schedule-import'), data)
 
     def _confirm(self):
         return self.client.post(reverse('schedule-import-preview'), {'confirm': ''})
@@ -1686,12 +1651,14 @@ class IcsImportTests(TestCase):
 
     def test_students_cannot_import(self):
         self.client.force_login(self.student_user)
-        self.assertEqual(self.client.get(reverse('schedule-import-ics')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('schedule-import')).status_code, 403)
 
     def test_page_links(self):
-        self.assertContains(self.client.get(reverse('my-schedules')), reverse('schedule-import-ics'))
-        self.assertContains(self.client.get(reverse('schedule-import')), reverse('schedule-import-ics'))
-        self.assertContains(self.client.get(reverse('schedule-import-ics')), 'Import &amp; export')
+        self.assertContains(self.client.get(reverse('my-schedules')), reverse('schedule-import'))
+        self.assertContains(self.client.get(reverse('my-calendar')), reverse('schedule-import'))
+        page = self.client.get(reverse('schedule-import'))
+        self.assertContains(page, 'Import &amp; export')  # how to export from Google Calendar
+        self.assertContains(page, reverse('schedule-help'))
 
 
 class BusyTimeTests(TestCase):
@@ -1920,81 +1887,6 @@ class BusyTimeTests(TestCase):
         self._busy(day_of_week=self.session_day)
         response = self.client.get(reverse('my-calendar') + f'?week={self.tomorrow:%Y-%m-%d}')
         self.assertNotContains(response, 'Nothing on the calendar this week.')
-
-    # --- JSON export and import ----------------------------------------------
-
-    def _export(self):
-        return self.client.get(reverse('schedule-export-json', args=[self.schedule.pk])).json()
-
-    def _upload(self, data):
-        return self.client.post(reverse('schedule-import'), {
-            'file': SimpleUploadedFile('schedule.json', json.dumps(data).encode(), content_type='application/json'),
-            'name': 'Copy'})
-
-    def test_export_includes_busy_times(self):
-        self._busy(course=self.course, note='Lecture')
-        self._busy(kind=BusyTime.Kind.UNAVAILABLE, date=self.tomorrow, day_of_week=None)
-        busy = sorted(self._export()['busy_times'], key=lambda item: item['kind'])
-        self.assertEqual(busy[0], {
-            'kind': 'Class', 'day_of_week': ScheduleSession.Weekday(self.other_day).label, 'date': None,
-            'start_time': '13:00', 'end_time': '14:00',
-            'course': {'course_number': 'CS 240', 'section': '001'}, 'note': 'Lecture'})
-        self.assertEqual((busy[1]['kind'], busy[1]['day_of_week'], busy[1]['date']),
-                         ('Unavailable', None, self.tomorrow.isoformat()))
-
-    def test_busy_times_round_trip_through_import(self):
-        self._busy(course=self.course, note='Lecture')
-        self._busy(kind=BusyTime.Kind.UNAVAILABLE, date=self.tomorrow, day_of_week=None)
-        data = self._export()
-        self.assertRedirects(self._upload(data), reverse('schedule-import-preview'))
-        preview = self.client.get(reverse('schedule-import-preview'))
-        self.assertEqual(len(preview.context['summary']['busy_times']), 2)
-        self.assertContains(preview, 'Class (CS 240-001)')
-        self.client.post(reverse('schedule-import-preview'), {'confirm': ''})
-        copy = Schedule.objects.get(name='Copy')
-        self.assertEqual(copy.busy_times.count(), 2)
-        self.assertEqual(copy.busy_times.get(kind=BusyTime.Kind.CLASS).course, self.course)
-        again = self.client.get(reverse('schedule-export-json', args=[copy.pk])).json()
-        self.assertEqual(sorted(again['busy_times'], key=str), sorted(data['busy_times'], key=str))
-
-    def test_import_checks_busy_times(self):
-        data = self._export()
-        data['busy_times'] = [
-            {'kind': 'Nap', 'day_of_week': 'Monday', 'start_time': '13:00', 'end_time': '14:00'},
-            {'kind': 'Class', 'day_of_week': 'Monday', 'date': self.tomorrow.isoformat(),
-             'start_time': '13:00', 'end_time': '14:00'},
-            {'kind': 'Class', 'day_of_week': 'Monday', 'start_time': '13:00', 'end_time': '14:00',
-             'course': {'course_number': 'CS 101', 'section': '001'}},  # Grace's course, not Ada's
-            {'kind': 'Unavailable', 'date': '2099-01-01', 'start_time': '13:00', 'end_time': '14:00'},
-        ]
-        errors = self._upload(data).context['form'].errors['file']
-        self.assertTrue(any(e.startswith('Busy time 1: "kind" must be one of') for e in errors))
-        self.assertTrue(any(e.startswith('Busy time 2: give either "day_of_week"') for e in errors))
-        self.assertTrue(any("Busy time 3: you don't teach a course CS 101-001" in e for e in errors))
-        self.assertTrue(any(e.startswith('Busy time 4: 2099-01-01 is outside the schedule') for e in errors))
-        self.assertEqual(Schedule.objects.filter(name='Copy').count(), 0)
-
-    def test_files_without_busy_times_still_import(self):
-        data = self._export()
-        del data['busy_times']
-        self.assertRedirects(self._upload(data), reverse('schedule-import-preview'))
-
-    def test_preview_notices_a_course_deleted_after_upload(self):
-        self._busy(course=self.course)
-        self._upload(self._export())
-        self.course.delete()
-        response = self.client.post(reverse('schedule-import-preview'), {'confirm': ''}, follow=True)
-        self.assertRedirects(response, reverse('schedule-import'))
-        self.assertContains(response, 'A course in this file was deleted')
-        self.assertFalse(Schedule.objects.filter(name='Copy').exists())
-
-    def test_example_file_has_busy_times(self):
-        example = self.client.get(reverse('schedule-example-json')).json()
-        self._upload(example)
-        self.client.post(reverse('schedule-import-preview'), {'confirm': ''})
-        imported = Schedule.objects.get(name='Copy')
-        self.assertEqual(imported.busy_times.filter(kind=BusyTime.Kind.CLASS).count(), 2)
-        self.assertEqual(imported.busy_times.filter(date__isnull=False).count(), 1)
 
     def test_admin_lists_busy_times(self):
         self._busy()

@@ -295,35 +295,6 @@ class OfficeHoursCourseFilterForm(BootstrapFormMixin, forms.Form):
         return office_hours
 
 
-class ScheduleImportForm(BootstrapFormMixin, forms.Form):
-    """Upload a schedule .json file (made by Export) to create a new schedule from it."""
-    file = forms.FileField(
-        label=_('Schedule file'),
-        widget=forms.ClearableFileInput(attrs={'accept': '.json,application/json'}),
-        help_text=_('A .json file from the "Export JSON" button on this site.'))
-    name = forms.CharField(
-        label=_('New schedule name'), max_length=200, required=False,
-        help_text=_("Optional. Leave blank to keep the name that's in the file."))
-
-    def __init__(self, *args, professor=None, **kwargs):
-        self.professor = professor  # whose courses the file's classes are matched against
-        self.import_data = None
-        self.notes = []
-        super().__init__(*args, **kwargs)
-
-    def clean_name(self):
-        return self.cleaned_data['name'].strip()
-
-    def clean_file(self):
-        uploaded = self.cleaned_data['file']
-        try:
-            self.import_data = schedule_io.validate_schedule_data(
-                schedule_io.parse_upload(uploaded), self.professor)
-        except schedule_io.ScheduleImportError as e:
-            raise ValidationError(e.errors)
-        return uploaded
-
-
 class IcsImportForm(BootstrapFormMixin, forms.Form):
     """Upload a calendar (.ics) file, e.g. exported from Google Calendar, to create a schedule."""
     MAX_DAYS = schedule_io.MAX_ICS_DAYS

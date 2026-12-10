@@ -1,5 +1,4 @@
 import datetime
-import json
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
@@ -7,7 +6,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMix
 from django.db import transaction
 from django.db.models import Count, Max, OuterRef, Prefetch, Subquery
 from django.db.models.functions import Coalesce
-from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
@@ -19,7 +18,7 @@ from django.contrib.auth import logout
 
 from . import schedule_io, canvas_api
 from .forms import (BusyTimeFormSet, CourseForm, IcsImportForm, JoinQueueForm, OfficeHoursCourseFilterForm, OfficeHoursForm,
-                    QueueEntryStatusForm, ScheduleForm, ScheduleImportForm, ScheduleSessionFormSet,
+                    QueueEntryStatusForm, ScheduleForm, ScheduleSessionFormSet,
                     SessionOverrideForm, ProfileProfessorUpdateForm, ProfileStudentUpdateForm, AccountDeleteForm)
 from .models import (BusyTime, UserAccounts, Course, Schedule, OfficeHours, OfficeHourQueue, SessionOccurrence,
                      SessionOverride, busy_conflicts, busy_occurrences, schedule_overlaps)
@@ -779,16 +778,17 @@ class MyCalendarView(LoginRequiredMixin, generic.TemplateView):
         return context
 
 
-class ScheduleExportJSON(ProfessorOrAdminMixin, generic.DetailView):
-    """Download a schedule, its sessions and its date changes as a .json file Import can read back."""
+class ScheduleExportICS(ProfessorOrAdminMixin, generic.DetailView):
+    """Download every meeting of a schedule as an .ics file, e.g. to reuse in another calendar app."""
 
     def get_queryset(self):
-        return _visible_schedules(self.request.user)
+        return _visible_schedules(self.request.user).prefetch_related('office_hours')
 
     def render_to_response(self, context, **response_kwargs):
-        response = JsonResponse(schedule_io.export_schedule(self.object), json_dumps_params={'indent': 2})
+        response = HttpResponse(schedule_io.export_schedule_ics(self.object, host=self.request.get_host()),
+                                content_type='text/calendar; charset=utf-8')
         response['Content-Disposition'] = (
-            f'attachment; filename="{schedule_io.export_filename(self.object.name, "json")}"')
+            f'attachment; filename="{schedule_io.export_filename(self.object.name, "ics")}"')
         return response
 
 
@@ -810,10 +810,13 @@ IMPORT_SESSION_KEY = 'schedule_import'
 
 
 class ScheduleImport(PermissionRequiredMixin, ProfessorOrAdminMixin, generic.FormView):
-    """Step 1 of 2: upload a schedule .json file. The checked data waits for the preview page."""
+    """Step 1 of 2: upload a calendar (.ics) file, e.g. from Google Calendar.
+
+    The checked data waits in the session for the preview page.
+    """
     permission_required = 'officeQueue.add_schedule'
-    form_class = ScheduleImportForm
-    template_name = 'officeQueue/schedule_import.html'
+    form_class = IcsImportForm
+    template_name = 'officeQueue/schedule_import_ics.html'
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -828,12 +831,6 @@ class ScheduleImport(PermissionRequiredMixin, ProfessorOrAdminMixin, generic.For
             'notes': form.notes,
         }
         return HttpResponseRedirect(reverse('schedule-import-preview'))
-
-
-class ScheduleImportICS(ScheduleImport):
-    """Upload a calendar (.ics) file, e.g. from Google Calendar; then the same preview as JSON."""
-    form_class = IcsImportForm
-    template_name = 'officeQueue/schedule_import_ics.html'
 
 
 class ScheduleImportPreview(PermissionRequiredMixin, ProfessorOrAdminMixin, generic.TemplateView):
@@ -892,21 +889,8 @@ class ScheduleImportPreview(PermissionRequiredMixin, ProfessorOrAdminMixin, gene
 
 
 class ScheduleHelpView(LoginRequiredMixin, generic.TemplateView):
-    """How to export, import and share schedules, with the file format explained."""
+    """How to import schedules from a calendar app and export them as .ics files."""
     template_name = 'officeQueue/schedule_help.html'
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context['example_json'] = json.dumps(schedule_io.example_schedule(timezone.localdate()), indent=2)
-        return context
-
-
-@login_required
-def schedule_example_json(request):
-    """Download an example schedule file that any professor can import as-is."""
-    response = JsonResponse(schedule_io.example_schedule(timezone.localdate()), json_dumps_params={'indent': 2})
-    response['Content-Disposition'] = 'attachment; filename="example-office-hours.json"'
-    return response
 
 
 # Canvas API --------------------------------------

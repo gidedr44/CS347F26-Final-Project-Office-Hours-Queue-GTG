@@ -1,33 +1,15 @@
-"""Export schedules to JSON and office hours to iCalendar (.ics); import schedules from JSON or .ics.
+"""Export schedules and office hours to iCalendar (.ics), and import schedules from .ics files.
 
-The JSON file describes one schedule: its date range, its weekly sessions, any single dates
-that were moved or cancelled, and the professor's busy times. It never contains database ids, so
-a file exported on one site (or laptop) can be imported on another, and the schedule always goes
-to whoever imports it. After importing, the professor links the schedule to courses by adding
-office hours that use it; a busy time's course (for a class) is matched by course number and
-section among the importing professor's courses.
+.ics is the standard calendar file format, so the same files work with Google Calendar,
+Apple Calendar and Outlook. Export writes every meeting as its own event (moved meetings at
+their new time, cancelled ones left out). Import reads events that repeat at the same time
+each week as weekly sessions; weeks they skipped become cancelled dates, and a single meeting
+moved in the calendar app becomes a change to that one date.
 
-Example:
-
-    {
-      "format": "officequeue-schedule",
-      "version": 2,
-      "schedule": {"name": "Fall 2026", "start_date": "2026-08-24", "end_date": "2026-12-15"},
-      "sessions": [
-        {"id": 1, "day_of_week": "Monday", "start_time": "10:00", "end_time": "11:00", "location": ""}
-      ],
-      "date_changes": [
-        {"session": 1, "original_date": "2026-11-23", "date": "2026-11-24",
-         "start_time": "14:00", "end_time": "15:00", "location": "Zoom", "cancelled": false}
-      ],
-      "busy_times": [
-        {"kind": "Class", "day_of_week": "Tuesday", "date": null, "start_time": "13:00",
-         "end_time": "14:15", "course": {"course_number": "CS 240", "section": "001"}, "note": ""}
-      ]
-    }
+Importing takes two steps: the checked data is kept in the session while the professor looks
+at a preview, and nothing is saved until they confirm it.
 """
 import datetime
-import json
 
 from django.db import transaction
 from django.utils import timezone
@@ -35,20 +17,11 @@ from django.utils.translation import gettext as _
 
 from .models import BusyTime, Course, Schedule, ScheduleSession, SessionOverride
 
-FORMAT_NAME = 'officequeue-schedule'
-FORMAT_VERSION = 2
 MAX_IMPORT_BYTES = 1024 * 1024  # 1 MB holds thousands of date changes; anything bigger is a mistake.
 MAX_SESSIONS = 50
 MAX_DATE_CHANGES = 2000
-MAX_BUSY_TIMES = 500
-MAX_ERRORS_SHOWN = 10
 
-WEEKDAY_NAMES = [label for _value, label in ScheduleSession.Weekday.choices]
-NAME_MAX_LENGTH = Schedule._meta.get_field('name').max_length
 LOCATION_MAX_LENGTH = ScheduleSession._meta.get_field('location').max_length
-NOTE_MAX_LENGTH = BusyTime._meta.get_field('note').max_length
-# Busy times are written by their display name ("Class") so the file is easy to read.
-BUSY_KIND_BY_LABEL = {label.lower(): value for value, label in BusyTime.Kind.choices}
 
 
 class ScheduleImportError(Exception):
@@ -59,64 +32,10 @@ class ScheduleImportError(Exception):
         self.errors = errors
 
 
-# --- JSON export --------------------------------------------------------------
-
-def export_schedule(schedule):
-    """A JSON-ready dict describing `schedule`, its weekly sessions and its date changes."""
-    sessions = list(schedule.sessions.prefetch_related('overrides'))
-    # Sessions are numbered 1, 2, 3... in day and time order, and date changes refer to them by number.
-    numbers = {session.pk: number for number, session in enumerate(sessions, start=1)}
-    changes = sorted(((session, override) for session in sessions for override in session.overrides.all()),
-                     key=lambda pair: (pair[1].original_date, pair[0].start_time))
-    return {
-        'format': FORMAT_NAME,
-        'version': FORMAT_VERSION,
-        'exported_at': timezone.now().isoformat(timespec='seconds'),
-        'schedule': {
-            'name': schedule.name,
-            'start_date': schedule.start_date.isoformat(),
-            'end_date': schedule.end_date.isoformat(),
-        },
-        'sessions': [
-            {
-                'id': numbers[session.pk],
-                'day_of_week': session.get_day_of_week_display(),
-                'start_time': session.start_time.strftime('%H:%M'),
-                'end_time': session.end_time.strftime('%H:%M'),
-                'location': session.location,
-            }
-            for session in sessions
-        ],
-        'date_changes': [
-            {
-                'session': numbers[session.pk],
-                'original_date': override.original_date.isoformat(),
-                'date': override.date.isoformat(),
-                'start_time': override.start_time.strftime('%H:%M'),
-                'end_time': override.end_time.strftime('%H:%M'),
-                'location': override.location,
-                'cancelled': override.is_cancelled,
-            }
-            for session, override in changes
-        ],
-        'busy_times': [
-            {
-                'kind': busy.get_kind_display(),
-                'day_of_week': busy.get_day_of_week_display() if busy.is_weekly else None,
-                'date': None if busy.is_weekly else busy.date.isoformat(),
-                'start_time': busy.start_time.strftime('%H:%M'),
-                'end_time': busy.end_time.strftime('%H:%M'),
-                'course': ({'course_number': busy.course.course_number, 'section': busy.course.section}
-                           if busy.course else None),
-                'note': busy.note,
-            }
-            for busy in schedule.busy_times.select_related('course')
-        ],
-    }
-
+# --- File names -------------------------------------------------------------
 
 def export_filename(name, extension):
-    """A safe download name such as fall-2026.json."""
+    """A safe download name such as fall-2026.ics."""
     slug = ''.join(c if c.isalnum() else '-' for c in name.lower())
     slug = '-'.join(part for part in slug.split('-') if part) or 'schedule'
     return f'{slug}.{extension}'
@@ -186,216 +105,54 @@ def export_ics(office_hours, host='officequeue'):
     return ''.join(f'{folded}\r\n' for line in lines for folded in _ics_fold(line))
 
 
-# --- JSON import --------------------------------------------------------------
+def export_schedule_ics(schedule, host='officequeue'):
+    """Every meeting of a schedule's weekly sessions as an iCalendar file.
 
-def parse_upload(uploaded_file):
-    """Read an uploaded file as JSON, raising ScheduleImportError with a readable message."""
-    if uploaded_file.size > MAX_IMPORT_BYTES:
-        raise ScheduleImportError([_('The file is too large (the limit is 1 MB).')])
-    try:
-        return json.loads(uploaded_file.read().decode('utf-8-sig'))
-    except UnicodeDecodeError:
-        raise ScheduleImportError([_('The file is not a text file. Choose a .json file exported from this site.')])
-    except json.JSONDecodeError as e:
-        raise ScheduleImportError([_('The file is not valid JSON (line %(line)d, column %(col)d: %(msg)s).') % {
-            'line': e.lineno, 'col': e.colno, 'msg': e.msg}])
-
-
-def _date(value, where, errors):
-    try:
-        return datetime.date.fromisoformat(value)
-    except (TypeError, ValueError):
-        errors.append(_('%(where)s: "%(value)s" is not a date in YYYY-MM-DD form.') % {
-            'where': where, 'value': value})
-
-
-def _time(value, where, errors):
-    try:
-        return datetime.time.fromisoformat(value)
-    except (TypeError, ValueError):
-        errors.append(_('%(where)s: "%(value)s" is not a time in HH:MM form.') % {
-            'where': where, 'value': value})
-
-
-def _location(value, where, errors):
-    location = str(value or '').strip()
-    if len(location) > LOCATION_MAX_LENGTH:
-        errors.append(_('%(where)s: the location is longer than %(max)d characters.') % {
-            'where': where, 'max': LOCATION_MAX_LENGTH})
-    return location
-
-
-def _times(item, where, errors):
-    start = _time(item.get('start_time'), where, errors)
-    end = _time(item.get('end_time'), where, errors)
-    if start and end and end <= start:
-        errors.append(_('%(where)s: the end time must be after the start time.') % {'where': where})
-    return start, end
-
-
-def validate_schedule_data(data, professor=None):
-    """Check parsed JSON and turn it into plain Python values ready to save.
-
-    Courses on busy times are matched by course number and section among `professor`'s courses.
-    Raises ScheduleImportError listing every problem found (up to MAX_ERRORS_SHOWN),
-    so the professor can fix the whole file at once.
+    Like export_ics, but for a whole schedule, so it works before any office hours use it. A
+    session with no location of its own uses the location of the office hours on the schedule
+    (when they all share one).
     """
-    if not isinstance(data, dict) or data.get('format') != FORMAT_NAME:
-        raise ScheduleImportError([_("This isn't an office hours schedule file. "
-                                     "Choose a .json file made with this site's Export button.")])
-    if data.get('version') != FORMAT_VERSION:
-        raise ScheduleImportError([_('This file uses format version %(found)s, but this site reads version '
-                                     '%(expected)s. Export the schedule again to get a new file.') % {
-            'found': data.get('version'), 'expected': FORMAT_VERSION}])
+    stamp = timezone.now().astimezone(datetime.UTC).strftime('%Y%m%dT%H%M%SZ')
+    title = _('Office hours: %(professor)s') % {'professor': schedule.professor}
+    summary = f'{title} ({schedule.name})'
+    locations = {office_hours.location for office_hours in schedule.office_hours.all()}
+    default_location = locations.pop() if len(locations) == 1 else ''
+    lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//GTG//Office Hours Queue//EN',
+        'CALSCALE:GREGORIAN',
+        f'X-WR-CALNAME:{_ics_escape(summary)}',
+    ]
+    for session in schedule.sessions.prefetch_related('overrides'):
+        for day in session.dates():
+            override = session.override_for(day)
+            if override and override.is_cancelled:
+                continue
+            date = override.date if override else day
+            start = override.start_time if override else session.start_time
+            end = override.end_time if override else session.end_time
+            location = (override and override.location) or session.location or default_location
+            lines += [
+                'BEGIN:VEVENT',
+                f'UID:schedule-{schedule.pk}-session-{session.pk}-{day:%Y%m%d}@{host}',
+                f'DTSTAMP:{stamp}',
+                f'DTSTART:{_ics_utc(date, start)}',
+                f'DTEND:{_ics_utc(date, end)}',
+                f'SUMMARY:{_ics_escape(summary)}',
+            ]
+            if location:
+                lines.append(f'LOCATION:{_ics_escape(location)}')
+            lines.append('END:VEVENT')
+    lines.append('END:VCALENDAR')
+    return ''.join(f'{folded}\r\n' for line in lines for folded in _ics_fold(line))
 
-    raw_schedule = data.get('schedule')
-    raw_sessions = data.get('sessions', [])
-    raw_changes = data.get('date_changes', [])
-    raw_busy = data.get('busy_times', [])  # optional, so older files without busy times still import
-    if not isinstance(raw_schedule, dict):
-        raise ScheduleImportError([_('The file has no "schedule" section.')])
-    if not all(isinstance(raw, list) for raw in (raw_sessions, raw_changes, raw_busy)):
-        raise ScheduleImportError([_('"sessions", "date_changes" and "busy_times" must be lists.')])
-    if not raw_sessions:
-        raise ScheduleImportError([_('The file has no weekly sessions.')])
-    if len(raw_sessions) > MAX_SESSIONS or len(raw_changes) > MAX_DATE_CHANGES or len(raw_busy) > MAX_BUSY_TIMES:
-        raise ScheduleImportError([_('The file is too big: the limits are %(sessions)d sessions, '
-                                     '%(changes)d date changes and %(busy)d busy times.') % {
-            'sessions': MAX_SESSIONS, 'changes': MAX_DATE_CHANGES, 'busy': MAX_BUSY_TIMES}])
 
-    errors = []
-
-    # The schedule itself.
-    name = str(raw_schedule.get('name') or '').strip()
-    if not name:
-        errors.append(_('Schedule: a name is required.'))
-    elif len(name) > NAME_MAX_LENGTH:
-        errors.append(_('Schedule: the name is longer than %(max)d characters.') % {'max': NAME_MAX_LENGTH})
-    start = _date(raw_schedule.get('start_date'), _('Schedule start date'), errors)
-    end = _date(raw_schedule.get('end_date'), _('Schedule end date'), errors)
-    if start and end and end < start:
-        errors.append(_('Schedule: the end date is before the start date.'))
-
-    # Weekly sessions, keyed by the id used in this file.
-    sessions = {}
-    for index, item in enumerate(raw_sessions, start=1):
-        where = _('Session %(n)d') % {'n': index}
-        if not isinstance(item, dict) or not isinstance(item.get('id'), int):
-            errors.append(_('%(where)s: needs a whole-number "id".') % {'where': where})
-            continue
-        if item['id'] in sessions:
-            errors.append(_('%(where)s: id %(id)d is used twice.') % {'where': where, 'id': item['id']})
-            continue
-        session_errors = []
-        day = item.get('day_of_week')
-        if day not in WEEKDAY_NAMES:
-            session_errors.append(_('%(where)s: "day_of_week" must be a day name such as "Monday".') % {
-                'where': where})
-        start_time, end_time = _times(item, where, session_errors)
-        location = _location(item.get('location'), where, session_errors)
-        errors += session_errors
-        if not session_errors:
-            sessions[item['id']] = {'day_of_week': WEEKDAY_NAMES.index(day), 'start_time': start_time,
-                                    'end_time': end_time, 'location': location}
-
-    # One-date changes, each pointing at a session by id.
-    changes, seen = [], set()
-    for index, item in enumerate(raw_changes, start=1):
-        where = _('Date change %(n)d') % {'n': index}
-        if not isinstance(item, dict):
-            errors.append(_('%(where)s: must be an object.') % {'where': where})
-            continue
-        change_errors = []
-        session = sessions.get(item.get('session'))
-        if session is None:
-            change_errors.append(_('%(where)s: session %(session)s is not listed in "sessions".') % {
-                'where': where, 'session': item.get('session')})
-        original = _date(item.get('original_date'), where, change_errors)
-        date = _date(item.get('date', item.get('original_date')), where, change_errors)
-        start_time, end_time = _times(item, where, change_errors)
-        location = _location(item.get('location'), where, change_errors)
-        for label, day in ((_('original date'), original), (_('date'), date)):
-            if day and start and end and not (start <= day <= end):
-                change_errors.append(_('%(where)s: the %(label)s %(day)s is outside the schedule '
-                                       '(%(start)s to %(end)s).') % {
-                    'where': where, 'label': label, 'day': day, 'start': start, 'end': end})
-        if session and original and original.weekday() != session['day_of_week']:
-            change_errors.append(_('%(where)s: session %(session)s meets on %(weekday)ss, but %(day)s is a '
-                                   '%(actual)s.') % {
-                'where': where, 'session': item['session'], 'weekday': WEEKDAY_NAMES[session['day_of_week']],
-                'day': original, 'actual': WEEKDAY_NAMES[original.weekday()]})
-        if (item.get('session'), original) in seen:
-            change_errors.append(_('%(where)s: session %(session)s on %(day)s is changed twice.') % {
-                'where': where, 'session': item.get('session'), 'day': original})
-        errors += change_errors
-        if not change_errors:
-            seen.add((item['session'], original))
-            changes.append({'session': item['session'], 'original_date': original, 'date': date,
-                            'start_time': start_time, 'end_time': end_time, 'location': location,
-                            'is_cancelled': bool(item.get('cancelled', False))})
-
-    # Busy times: weekly on a day, or once on a date. Courses must be the importing professor's own.
-    courses = {(course.course_number.lower(), course.section.lower()): course
-               for course in Course.objects.filter(professor=professor)}
-    busy_times = []
-    for index, item in enumerate(raw_busy, start=1):
-        where = _('Busy time %(n)d') % {'n': index}
-        if not isinstance(item, dict):
-            errors.append(_('%(where)s: must be an object.') % {'where': where})
-            continue
-        busy_errors = []
-        kind = BUSY_KIND_BY_LABEL.get(str(item.get('kind', 'Class')).lower())
-        if kind is None:
-            busy_errors.append(_('%(where)s: "kind" must be one of %(kinds)s.') % {
-                'where': where, 'kinds': ', '.join(label for _value, label in BusyTime.Kind.choices)})
-        day, date = item.get('day_of_week'), None
-        if day is not None and day not in WEEKDAY_NAMES:
-            busy_errors.append(_('%(where)s: "day_of_week" must be a day name such as "Monday".') % {
-                'where': where})
-        if item.get('date') is not None:
-            date = _date(item.get('date'), where, busy_errors)
-        if (day is None) == (item.get('date') is None):
-            busy_errors.append(_('%(where)s: give either "day_of_week" (every week) or "date" (once), '
-                                 'not both.') % {'where': where})
-        if date and start and end and not (start <= date <= end):
-            busy_errors.append(_('%(where)s: %(day)s is outside the schedule (%(start)s to %(end)s).') % {
-                'where': where, 'day': date, 'start': start, 'end': end})
-        start_time, end_time = _times(item, where, busy_errors)
-        course = None
-        raw_course = item.get('course')
-        if raw_course:
-            key = ((str(raw_course.get('course_number', '')).lower(), str(raw_course.get('section', '')).lower())
-                   if isinstance(raw_course, dict) else None)
-            course = courses.get(key)
-            if course is None:
-                label = (f"{raw_course.get('course_number')}-{raw_course.get('section')}"
-                         if isinstance(raw_course, dict) else raw_course)
-                busy_errors.append(_("%(where)s: you don't teach a course %(course)s. "
-                                     "Add it first, or remove the course from this busy time.") % {
-                    'where': where, 'course': label})
-        note = str(item.get('note') or '').strip()
-        if len(note) > NOTE_MAX_LENGTH:
-            busy_errors.append(_('%(where)s: the note is longer than %(max)d characters.') % {
-                'where': where, 'max': NOTE_MAX_LENGTH})
-        errors += busy_errors
-        if not busy_errors:
-            busy_times.append({'kind': kind, 'day_of_week': WEEKDAY_NAMES.index(day) if day else None,
-                               'date': date, 'start_time': start_time, 'end_time': end_time,
-                               'course': course, 'note': note})
-
-    if errors:
-        shown = errors[:MAX_ERRORS_SHOWN]
-        if len(errors) > MAX_ERRORS_SHOWN:
-            shown.append(_('…and %(count)d more problems.') % {'count': len(errors) - MAX_ERRORS_SHOWN})
-        raise ScheduleImportError(shown)
-
-    return {'schedule': {'name': name, 'start_date': start, 'end_date': end},
-            'sessions': sessions, 'date_changes': changes, 'busy_times': busy_times}
-
+# --- Saving an import -------------------------------------------------------
 
 @transaction.atomic
 def import_schedule(cleaned, professor, name=None):
-    """Save validated data (from validate_schedule_data) as a new schedule for `professor`.
+    """Save checked import data (from ics_to_import_data) as a new schedule for `professor`.
 
     Everything is saved in one transaction: a failure part way through saves nothing.
     """
@@ -488,46 +245,6 @@ def summarize(cleaned):
     }
 
 
-# --- Example file for the help page -------------------------------------------
-
-def example_schedule(today):
-    """A small schedule file that imports cleanly for any professor.
-
-    It starts on the Monday of the current week and runs for eight weeks, with Monday and
-    Wednesday sessions, one cancelled Monday and one Wednesday moved to the afternoon, a class
-    taught every Tuesday and Thursday, and a one-time meeting.
-    """
-    monday = today - datetime.timedelta(days=today.weekday())
-    end = monday + datetime.timedelta(weeks=8, days=-1)
-    return {
-        'format': FORMAT_NAME,
-        'version': FORMAT_VERSION,
-        'schedule': {'name': 'Example Office Hours', 'start_date': monday.isoformat(), 'end_date': end.isoformat()},
-        'sessions': [
-            {'id': 1, 'day_of_week': 'Monday', 'start_time': '10:00', 'end_time': '11:00', 'location': ''},
-            {'id': 2, 'day_of_week': 'Wednesday', 'start_time': '10:00', 'end_time': '11:00',
-             'location': 'ENGEO 2125'},
-        ],
-        'date_changes': [
-            {'session': 1, 'original_date': (monday + datetime.timedelta(weeks=3)).isoformat(),
-             'date': (monday + datetime.timedelta(weeks=3)).isoformat(),
-             'start_time': '10:00', 'end_time': '11:00', 'location': '', 'cancelled': True},
-            {'session': 2, 'original_date': (monday + datetime.timedelta(weeks=1, days=2)).isoformat(),
-             'date': (monday + datetime.timedelta(weeks=1, days=2)).isoformat(),
-             'start_time': '14:00', 'end_time': '15:00', 'location': 'Zoom', 'cancelled': False},
-        ],
-        'busy_times': [
-            {'kind': 'Class', 'day_of_week': day, 'date': None, 'start_time': '13:00', 'end_time': '14:15',
-             'course': None, 'note': 'Lecture in ISAT 136'}
-            for day in ('Tuesday', 'Thursday')
-        ] + [
-            {'kind': 'Unavailable', 'day_of_week': None,
-             'date': (monday + datetime.timedelta(weeks=1, days=4)).isoformat(),
-             'start_time': '14:00', 'end_time': '15:00', 'course': None, 'note': 'Faculty meeting'},
-        ],
-    }
-
-
 # --- Import from Google Calendar (or any .ics file) ---------------------------
 #
 # Google Calendar: Settings > Import & export > Export gives a .zip with one .ics per calendar.
@@ -551,7 +268,7 @@ def _local(value):
 
 
 def ics_to_import_data(uploaded_file, *, name, start_date, end_date, keyword=''):
-    """Read an .ics file into the same validated structure as validate_schedule_data.
+    """Read an .ics file into the structure import_schedule saves.
 
     Returns (data, notes), where notes explain any events that were left out. Raises
     ScheduleImportError if no weekly sessions are found.

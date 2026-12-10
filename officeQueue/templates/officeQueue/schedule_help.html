@@ -7,68 +7,60 @@
 
   <p>
     A <strong>schedule</strong> is a date range, such as a semester, and the sessions that repeat every week
-    during it, plus any single dates you moved or cancelled and the times you're busy (such as classes you teach). <strong>Office hours</strong> use a schedule for their
-    times and add the courses and location. You can save a schedule as a file, use a file to create a new
-    schedule, and put office hours in your own calendar app.
+    during it, plus any single dates you moved or cancelled. <strong>Office hours</strong> use a schedule for
+    their times and add the courses and location.
+  </p>
+  <p>
+    Schedules are imported and exported as <code>.ics</code> files, the standard calendar format that
+    Google Calendar, Apple Calendar and Outlook all read and write.
   </p>
 
   <h2 class="h4 mt-4">What each button does</h2>
   <dl>
-    <dt>Export JSON</dt>
+    <dt>Import from a calendar (.ics)</dt>
     <dd>
-      Downloads the schedule, its weekly sessions and its date changes as a <code>.json</code> file. Use it to keep
-      a backup, to reuse a semester's sessions next semester, or to move a schedule to another copy of this site.
-    </dd>
-    <dt>Import from JSON</dt>
-    <dd>
-      Creates a <em>new</em> schedule from a <code>.json</code> file. It never changes an existing schedule.
-      You'll see a preview first, and nothing is saved until you choose <strong>Import</strong>. Then you choose
-      which courses and location use the schedule.
-    </dd>
-    <dt>Import from Google Calendar</dt>
-    <dd>
-      Creates a new schedule from an <code>.ics</code> file exported from Google Calendar, Apple Calendar or Outlook.
+      Creates a <em>new</em> schedule from an <code>.ics</code> file. It never changes an existing schedule.
       Choose the dates to bring in, and optionally keep only events with a word in the title (like "office hours").
-      Events that repeat at the same time each week become weekly sessions; one-time events are left out.
-      <a href="{% url 'schedule-import-ics' %}">Import a calendar</a>.
+      Events that repeat at the same time each week become weekly sessions; weeks they skipped become cancelled
+      dates, and a single meeting moved to another time becomes a change to that one date. One-time events are
+      left out. You'll see a preview first, and nothing is saved until you choose <strong>Import</strong>.
+      Then you choose which courses and location use the schedule.
+    </dd>
+    <dt>Export .ics (My schedules)</dt>
+    <dd>
+      Downloads every meeting of a schedule as an <code>.ics</code> file. Moved meetings are at their new time and
+      cancelled ones are left out. Use it to keep a copy, to open the schedule in your own calendar app, or to
+      import it again here.
     </dd>
     <dt>Add to my calendar (.ics)</dt>
     <dd>
-      On any office hours' page or calendar. Downloads a file that Google Calendar, Apple Calendar and Outlook can
-      open, so the meetings show up in your own calendar app. Cancelled dates are left out.
+      On any office hours' page or calendar, for professors and students. Downloads that office hours' meetings,
+      with their location, so they show up in your own calendar app.
     </dd>
   </dl>
 
-  <h2 class="h4 mt-4">Reusing a schedule next semester</h2>
+  <h2 class="h4 mt-4">Getting an .ics file from Google Calendar</h2>
   <ol>
-    <li>On <a href="{% url 'my-schedules' %}">My schedules</a>, choose <strong>Export JSON</strong> for the old schedule.</li>
-    <li>Open the file in a text editor and change the schedule's dates (and remove any old <code>date_changes</code>).</li>
-    <li>Choose <strong>Import from JSON</strong>, pick the file, give it a new name, and check the preview.</li>
+    <li>On a computer, open Google Calendar and click the gear icon, then <strong>Settings</strong>.</li>
+    <li>Choose <strong>Import &amp; export</strong> on the left, then <strong>Export</strong>. A .zip file downloads.</li>
+    <li>Open the .zip. It has one <code>.ics</code> file per calendar; pick the one with your office hours.</li>
   </ol>
-
-  <h2 class="h4 mt-4">The file format</h2>
   <p>
-    The file is plain JSON. It doesn't contain database IDs, so it works on any copy of this site.
-    This is the <a href="{% url 'schedule-example-json' %}">example file</a>, which you can import as-is to try it out:
+    Tip: put your office hours in their own Google calendar, or give them a common word in the title (like
+    "Office hours") so you can filter by it when importing.
   </p>
-  <pre class="bg-light border rounded p-3"><code>{{ example_json }}</code></pre>
 
-  <table class="table table-sm" style="max-width: 48rem;">
-    <caption>Fields in the file</caption>
-    <thead><tr><th scope="col">Field</th><th scope="col">What to put</th></tr></thead>
-    <tbody>
-      <tr><td><code>schedule</code></td><td>The <code>name</code>, and <code>start_date</code> and <code>end_date</code> as YYYY-MM-DD</td></tr>
-      <tr><td><code>sessions</code></td><td>Each weekly session: a whole-number <code>id</code>, <code>day_of_week</code> (<code>Monday</code> to <code>Sunday</code>), <code>start_time</code> and <code>end_time</code> as 24-hour HH:MM, and a <code>location</code> (blank to use the office hours' location)</td></tr>
-      <tr><td><code>date_changes</code></td><td>Optional. Each one changes a <code>session</code> (by <code>id</code>) on its <code>original_date</code>: the <code>date</code>, times and <code>location</code> it meets instead, or <code>"cancelled": true</code></td></tr>
-      <tr><td><code>busy_times</code></td><td>Optional. Times you're busy: a <code>kind</code> (<code>Class</code> or <code>Unavailable</code>), either a <code>day_of_week</code> (every week) or a <code>date</code> (once), <code>start_time</code> and <code>end_time</code>, a <code>course</code> such as <code>{"course_number": "CS 347", "section": "0001"}</code> for one of <em>your</em> courses (or <code>null</code>), and a private <code>note</code></td></tr>
-    </tbody>
-  </table>
+  <h2 class="h4 mt-4">Reusing a schedule</h2>
+  <ol>
+    <li>On <a href="{% url 'my-schedules' %}">My schedules</a>, choose <strong>Export .ics</strong> for the schedule.</li>
+    <li>Choose <strong>Import from a calendar (.ics)</strong>, pick the file, give the new schedule a name, and check the preview.</li>
+  </ol>
 
   <h2 class="h4 mt-4">If an import is rejected</h2>
   <p>
-    The import page lists every problem in the file (up to ten at a time), such as a time that ends before it starts,
-    a date outside the schedule, or a date change on a day the session doesn't meet. Fix them all, then upload the
-    file again. Nothing is saved from a file with problems.
+    The import page says what went wrong, for example that the file isn't a calendar, or that no events repeat
+    weekly in the dates you chose. Try a wider date range, a different word to filter by, or leave the word blank.
+    Nothing is saved from a file that can't be imported.
   </p>
 
   <p class="mt-4"><a href="{% url 'schedule-import' %}" class="btn btn-primary">Import a schedule</a></p>

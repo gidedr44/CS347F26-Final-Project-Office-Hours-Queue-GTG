@@ -6,15 +6,14 @@
   <h1>{% if user.is_superuser %}All schedules{% else %}My schedules{% endif %}</h1>
   <p>
     A schedule is a date range, such as a semester, and the sessions that repeat every week during it.
-    Office hours use a schedule for their times. Export a schedule to save a copy or move it to another
-    site; import a file to create a new schedule from it.
+    Office hours use a schedule for their times. Export a schedule as an <code>.ics</code> calendar file,
+    or import one from Google Calendar, Apple Calendar or Outlook to create a new schedule.
   </p>
 
   <div class="d-flex flex-wrap gap-2 mb-4">
     {% if perms.officeQueue.add_schedule %}
       <a href="{% url 'schedule-create' %}" class="btn btn-primary">New schedule</a>
-      <a href="{% url 'schedule-import' %}" class="btn btn-outline-primary">Import from JSON</a>
-      <a href="{% url 'schedule-import-ics' %}" class="btn btn-outline-primary">Import from Google Calendar</a>
+      <a href="{% url 'schedule-import' %}" class="btn btn-outline-primary">Import from a calendar (.ics)</a>
     {% endif %}
     <a href="{% url 'my-calendar' %}" class="btn btn-outline-secondary">My calendar</a>
     <a href="{% url 'schedule-help' %}" class="btn btn-link">How import and export work</a>
@@ -53,8 +52,8 @@
                   {% if perms.officeQueue.change_schedule %}<a href="{% url 'schedule-update' schedule.pk %}" class="btn btn-sm btn-outline-primary">Edit</a>{% endif %}
                   {% if perms.officeQueue.delete_schedule %}<a href="{% url 'schedule-delete' schedule.pk %}" class="btn btn-sm btn-outline-danger">Delete</a>{% endif %}
                 {% endif %}
-                <a href="{% url 'schedule-export-json' schedule.pk %}" class="btn btn-sm btn-outline-secondary"
-                   aria-label="Export {{ schedule.name }} as JSON">Export JSON</a>
+                <a href="{% url 'schedule-export-ics' schedule.pk %}" class="btn btn-sm btn-outline-secondary"
+                   aria-label="Export {{ schedule.name }} as an .ics calendar file">Export .ics</a>
               </td>
             </tr>
           {% endfor %}

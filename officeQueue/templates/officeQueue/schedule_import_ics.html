@@ -1,9 +1,9 @@
 {% extends "base_generic.html" %}
 
-{% block title %}Import from Google Calendar | Office Hours Queue{% endblock %}
+{% block title %}Import a Schedule | Office Hours Queue{% endblock %}
 
 {% block content %}
-  <h1>Import from Google Calendar</h1>
+  <h1>Import a schedule from a calendar</h1>
   <p>
     Turn events from Google Calendar, Apple Calendar or Outlook into a new schedule.
     Events that repeat at the same time each week (like office hours every Monday and Wednesday)
@@ -29,5 +29,5 @@
     <a href="{% url 'my-schedules' %}" class="btn btn-link">Cancel</a>
   </form>
 
-  <p class="mt-4"><a href="{% url 'schedule-import' %}">Import a JSON file from this site instead</a></p>
+  <p class="mt-4"><a href="{% url 'schedule-help' %}">How import and export work</a></p>
 {% endblock %}

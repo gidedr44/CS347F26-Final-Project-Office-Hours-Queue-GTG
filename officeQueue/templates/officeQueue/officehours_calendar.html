@@ -17,7 +17,6 @@
       {% if perms.officeQueue.change_schedule and office_hours.schedule.professor.user_id == user.id %}
         <a href="{% url 'schedule-update' office_hours.schedule.pk %}" class="btn btn-outline-primary">Edit weekly sessions</a>
       {% endif %}
-      <a href="{% url 'schedule-export-json' office_hours.schedule.pk %}" class="btn btn-outline-secondary">Export schedule (JSON)</a>
       <a href="{% url 'my-calendar' %}" class="btn btn-link">My calendar</a>
     {% else %}
       <a href="{% url 'my-calendar' %}" class="btn btn-link">My reserved office hours</a>

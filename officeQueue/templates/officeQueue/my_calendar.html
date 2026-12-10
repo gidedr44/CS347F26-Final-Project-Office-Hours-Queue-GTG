@@ -13,8 +13,7 @@
       {% endif %}
       {% if perms.officeQueue.add_schedule %}
         <a href="{% url 'schedule-create' %}" class="btn {% if has_schedules %}btn-outline-primary{% else %}btn-primary{% endif %}">New schedule</a>
-        <a href="{% url 'schedule-import' %}" class="btn btn-outline-secondary">Import from JSON</a>
-        <a href="{% url 'schedule-import-ics' %}" class="btn btn-outline-secondary">Import from Google Calendar</a>
+        <a href="{% url 'schedule-import' %}" class="btn btn-outline-secondary">Import from a calendar (.ics)</a>
       {% endif %}
       <a href="{% url 'my-schedules' %}" class="btn btn-link">My schedules</a>
     </div>
