@@ -29,6 +29,16 @@ def create_user_profile(sender, instance, created, raw=False, **kwargs):
         )
 
 
+@receiver(post_save, sender=UserAccounts)
+def sync_professor_group(sender, instance, raw=False, **kwargs):
+    """Keep the user in the Professors group exactly when their profile's role is Professor."""
+    if raw:
+        return
+    from django.contrib.auth.models import Group
+    from .professor_group import sync_membership
+    sync_membership(instance.user, instance.is_professor, Group)
+
+
 @receiver(user_logged_in)
 def sync_courses_on_login(sender, request, user, **kwargs):
     if not canvas_api.has_canvas_token(user):
