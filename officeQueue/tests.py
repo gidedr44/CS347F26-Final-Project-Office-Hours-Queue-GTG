@@ -389,6 +389,7 @@ class ProfileAndPermissionTests(TestCase):
         self.assertContains(response, reverse('my-schedules'))
 
     def test_my_schedules_edit_links_need_permission(self):
+        self.prof_user.groups.clear()  # only the permissions this test gives
         self.client.force_login(self.prof_user)
         response = self.client.get(reverse('my-schedules'))
         self.assertEqual(len(response.context['schedules']), 2)
@@ -619,7 +620,8 @@ class FormTests(TestCase):
         self.assertRedirects(response, '/accounts/login/?next=' + url, fetch_redirect_response=False)
         self.client.force_login(self.student_user)
         self.assertEqual(self.client.get(url).status_code, 403)
-        self.client.force_login(self.other_prof_user)  # lacks add_schedule
+        self.other_prof_user.groups.clear()  # out of the Professors group, so it lacks add_schedule
+        self.client.force_login(self.other_prof_user)
         self.assertEqual(self.client.get(url).status_code, 403)
 
     def test_schedule_create_saves_schedule_and_sessions_for_logged_in_professor(self):
@@ -907,7 +909,8 @@ class FormTests(TestCase):
     def test_office_hours_create_requires_permission(self):
         self.client.force_login(self.student_user)
         self.assertEqual(self.client.get(reverse('office-hours-create')).status_code, 403)
-        self.client.force_login(self.other_prof_user)  # has change/delete but not add
+        self.other_prof_user.groups.clear()  # out of the Professors group: has change/delete but not add
+        self.client.force_login(self.other_prof_user)
         self.assertEqual(self.client.get(reverse('office-hours-create')).status_code, 403)
 
     def test_office_hours_create_only_offers_own_schedules_and_courses(self):
@@ -1138,6 +1141,7 @@ class ScheduleImportExportTests(TestCase):
 
     def test_import_requires_permission(self):
         self.prof_user.user_permissions.clear()
+        self.prof_user.groups.clear()
         self.assertEqual(self.client.get(reverse('schedule-import')).status_code, 403)
 
     # --- Who sees what on the calendar -------------------------------------
@@ -1999,3 +2003,66 @@ class BusyTimeTests(TestCase):
         self.assertEqual(self.client.get('/admin/officeQueue/busytime/').status_code, 200)
         self.assertContains(self.client.get(f'/admin/officeQueue/schedule/{self.schedule.pk}/change/'),
                             'name="busy_times-0-kind"')
+
+
+class ProfessorGroupTests(TestCase):
+    """Professors get their permissions from the Professors group, which follows the profile role."""
+
+    def _make(self, username, role):
+        user = get_user_model().objects.create_user(username, f'{username}@jmu.edu', 'pw')
+        profile = user.profile
+        profile.role = role
+        profile.save()
+        return get_user_model().objects.get(pk=user.pk)  # fresh, so cached permissions are reloaded
+
+    def test_group_exists_with_professor_permissions(self):
+        from django.contrib.auth.models import Group
+        from .professor_group import GROUP_NAME, codenames
+        group = Group.objects.get(name=GROUP_NAME)
+        self.assertEqual(set(group.permissions.values_list('codename', flat=True)), set(codenames()))
+
+    def test_new_professor_can_do_professor_things(self):
+        prof = self._make('ada', UserAccounts.Role.PROFESSOR)
+        self.assertTrue(prof.groups.filter(name='Professors').exists())
+        for perm in ('add_schedule', 'change_schedule', 'delete_schedule', 'add_officehours',
+                     'change_officehours', 'delete_officehours', 'can_manage_queue'):
+            self.assertTrue(prof.has_perm(f'officeQueue.{perm}'), perm)
+        self.client.force_login(prof)
+        home = self.client.get(reverse('index'))
+        for name in ('schedule-create', 'office-hours-create', 'my-queue'):
+            self.assertContains(home, reverse(name), msg_prefix=name)
+        for name in ('schedule-create', 'office-hours-create', 'my-queue', 'schedule-import'):
+            self.assertEqual(self.client.get(reverse(name)).status_code, 200, name)
+
+    def test_student_gets_none_of_it(self):
+        student = self._make('john', UserAccounts.Role.STUDENT)
+        self.assertFalse(student.groups.exists())
+        self.assertFalse(student.has_perm('officeQueue.add_schedule'))
+        self.client.force_login(student)
+        for name in ('schedule-create', 'office-hours-create', 'my-queue'):
+            self.assertEqual(self.client.get(reverse(name)).status_code, 403, name)
+
+    def test_changing_role_moves_user_in_and_out_of_the_group(self):
+        user = self._make('pat', UserAccounts.Role.STUDENT)
+        profile = user.profile
+        profile.role = UserAccounts.Role.PROFESSOR
+        profile.save()
+        self.assertTrue(get_user_model().objects.get(pk=user.pk).has_perm('officeQueue.add_schedule'))
+        profile.role = UserAccounts.Role.STUDENT
+        profile.save()
+        self.assertFalse(get_user_model().objects.get(pk=user.pk).has_perm('officeQueue.add_schedule'))
+
+    def test_setting_role_in_admin_makes_a_working_professor(self):
+        admin = get_user_model().objects.create_superuser('boss', 'boss@jmu.edu', 'pw')
+        self.client.force_login(admin)
+        self.client.post('/admin/auth/user/add/', {
+            'username': 'newprof', 'password1': 'Zx9!long-pass-1', 'password2': 'Zx9!long-pass-1',
+            'usable_password': 'true', '_save': 'Save'})
+        new = get_user_model().objects.get(username='newprof')
+        response = self.client.post(f'/admin/officeQueue/useraccounts/{new.profile.pk}/change/', {
+            'user': new.pk, 'name': 'Dr New', 'email': '', 'role': 'P', 'university_id': '', 'major': '',
+            'minor': '', 'class_year': '', 'canvas_account': '', '_save': 'Save'})
+        self.assertIn(response.status_code, (200, 302))
+        new = get_user_model().objects.get(pk=new.pk)
+        self.assertEqual(new.profile.role, 'P', response.content.decode()[:0])
+        self.assertTrue(new.has_perm('officeQueue.add_schedule'))
