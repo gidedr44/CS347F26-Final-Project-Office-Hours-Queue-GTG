@@ -332,39 +332,42 @@ class ProfileAndPermissionTests(TestCase):
         self.assertNotContains(response, 'Already helped')
 
     def test_sidebar_links_depend_on_login_and_permission(self):
+        reservations = f'href="{reverse("my-reservations")}"'
+        live_queue = f'href="{reverse("my-queue")}"'
         response = self.client.get(reverse('index'))
-        self.assertNotContains(response, 'My reservations')
+        self.assertNotContains(response, reservations)
         self.assertContains(response, f'href="{reverse("account_login")}" class="btn btn-primary">Sign in')
 
         self.client.force_login(self.student_user)
         self.assertNotContains(self.client.get(reverse('index')), '>Sign in<')
         response = self.client.get(reverse('index'))
-        self.assertContains(response, 'My reservations')
+        self.assertContains(response, reservations)
         self.assertContains(response, self.student_user.profile.get_absolute_url())
-        self.assertNotContains(response, 'Live queue')
+        self.assertNotContains(response, live_queue)
 
         self.client.force_login(self.prof_user)
         response = self.client.get(reverse('index'))
-        self.assertContains(response, 'Live queue')
-        self.assertNotContains(response, 'My reservations')  # reservations are for students
+        self.assertContains(response, live_queue)
+        self.assertNotContains(response, reservations)  # reservations are for students
 
-    def test_sidebar_swaps_student_browsing_links_for_my_office_hours_for_professors(self):
-        student_links = [reverse('professors'), reverse('courses')]
+    def test_sidebar_adds_my_office_hours_for_professors(self):
+        browsing_links = [reverse('professors'), reverse('courses')]
         response = self.client.get(reverse('index'))  # anonymous visitors can still browse
-        for url in student_links:
+        for url in browsing_links:
             self.assertContains(response, f'href="{url}"')
         self.assertNotContains(response, reverse('my-office-hours'))
 
         self.client.force_login(self.student_user)
         response = self.client.get(reverse('index'))
-        for url in student_links:
+        for url in browsing_links:
             self.assertContains(response, f'href="{url}"')
         self.assertNotContains(response, reverse('my-office-hours'))
 
+        # Professors keep the browsing links and also get their own office hours.
         self.client.force_login(self.prof_user)
         response = self.client.get(reverse('index'))
-        for url in student_links:
-            self.assertNotContains(response, f'href="{url}"')
+        for url in browsing_links:
+            self.assertContains(response, f'href="{url}"')
         self.assertContains(response, f'href="{reverse("my-office-hours")}"')
 
     def test_my_office_hours_requires_a_professor(self):

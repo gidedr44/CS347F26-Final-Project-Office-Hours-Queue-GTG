@@ -15,7 +15,16 @@
 
 <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
-    <div class="container-fluid">
+    <header class="site-header">
+        <a class="site-brand" href="{% url 'index' %}">
+            <span class="site-brand-mark" aria-hidden="true">OH</span>
+            <span class="site-brand-text">
+                <span class="site-brand-name">Office Hours Queue</span>
+                <span class="site-brand-sub">James Madison University</span>
+            </span>
+        </a>
+    </header>
+    <div class="container-fluid site-body">
         <div class="row">
             <nav class="col-sm-2 sidebar-column desktop-sidebar d-none d-sm-block" aria-label="Primary navigation">
                 {% block sidebar %}
@@ -175,7 +184,7 @@
                     {{ message }}
                 </div>
                 {% endfor %}
-                <main>{% block content %}{% endblock %}</main>
+                <main id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>
 
                 {% block pagination %}
                 {% if is_paginated %}
@@ -197,6 +206,21 @@
             </div>
         </div>
     </div>
+    <footer class="site-footer">
+        <span>Office Hours Queue</span>
+        <span aria-hidden="true">·</span>
+        <span>CS 347, James Madison University</span>
+        <span aria-hidden="true">·</span>
+        <span>Team GTG</span>
+    </footer>
+    <script>
+        // Mark the sidebar link for the page you're on, for styling and for screen readers.
+        document.querySelectorAll('.sidebar-nav a, .mobile-nav-list a').forEach(function (link) {
+            if (link.pathname === window.location.pathname) {
+                link.setAttribute('aria-current', 'page');
+            }
+        });
+    </script>
 </body>
 
 </html>

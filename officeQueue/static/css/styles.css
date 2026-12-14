@@ -1,3 +1,294 @@
+/* ==========================================================================
+   JMU theme
+   Colors from JMU's brand guide (jmu.edu/identity): JMU Purple #450084,
+   JMU Gold #CBB677, plus its light purple, light gold and dark gold shades.
+   Gold is only used behind dark text or as a stripe, never as text on white,
+   because gold text on white is too faint to read (and fails WAVE).
+   ========================================================================== */
+:root {
+    --jmu-purple: #450084;
+    --jmu-purple-dark: #32005f;
+    --jmu-purple-light: #dacce6;
+    --jmu-purple-tint: #f1ebf7;
+    --jmu-gold: #cbb677;
+    --jmu-gold-dark: #ad9c65;
+    --jmu-gold-light: #f4efe1;
+    --jmu-gold-mid: #eae1c6;
+    --jmu-slate: #333333;
+
+    --bs-primary: #450084;
+    --bs-primary-rgb: 69, 0, 132;
+    --bs-link-color: #450084;
+    --bs-link-color-rgb: 69, 0, 132;
+    --bs-link-hover-color: #32005f;
+    --bs-link-hover-color-rgb: 50, 0, 95;
+    --bs-body-color: #333333;
+    --bs-body-color-rgb: 51, 51, 51;
+    --bs-focus-ring-color: rgba(69, 0, 132, 0.35);
+    --bs-primary-bg-subtle: #f1ebf7;
+    --bs-primary-border-subtle: #dacce6;
+    --bs-primary-text-emphasis: #32005f;
+}
+
+body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    background: #fff;
+}
+
+/* Header: purple bar with a gold stripe, like jmu.edu */
+.site-header {
+    background: var(--jmu-purple);
+    border-bottom: 5px solid var(--jmu-gold);
+    padding: 0.75rem 1.25rem;
+}
+.site-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: #fff;
+    text-decoration: none;
+}
+.site-brand:hover,
+.site-brand:focus { color: #fff; }
+.site-brand:hover .site-brand-name { text-decoration: underline; }
+.site-brand-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 0.4rem;
+    background: var(--jmu-gold);
+    color: var(--jmu-purple);
+    font-weight: 800;
+    letter-spacing: 0.02em;
+}
+.site-brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.site-brand-name { font-size: 1.35rem; font-weight: 700; }
+.site-brand-sub {
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--jmu-gold-light);
+}
+
+/* Sidebar + page fill the space between header and footer */
+.site-body { flex: 1 0 auto; display: flex; flex-direction: column; }
+.site-body > .row { flex: 1 0 auto; }
+
+.desktop-sidebar {
+    background: var(--jmu-gold-light);
+    border-right: 1px solid var(--jmu-gold-mid);
+    padding-top: 0.5rem;
+    padding-bottom: 1.5rem;
+}
+.sidebar-nav { margin-top: 1rem; }
+.sidebar-nav + .sidebar-nav {
+    padding-top: 1rem;
+    border-top: 1px solid #dfd2aa;
+}
+.sidebar-nav li { margin: 0.1rem 0; }
+.sidebar-nav a,
+.sidebar-nav .btn-link {
+    display: block;
+    padding: 0.35rem 0.6rem;
+    border-left: 4px solid transparent;
+    border-radius: 0 0.3rem 0.3rem 0;
+    color: var(--jmu-purple);
+    font-weight: 500;
+    text-decoration: none;
+}
+.sidebar-nav .btn-link { width: 100%; text-align: left; }
+.sidebar-nav a:hover,
+.sidebar-nav .btn-link:hover {
+    background: var(--jmu-gold-mid);
+    border-left-color: var(--jmu-gold-dark);
+    text-decoration: underline;
+}
+.sidebar-nav a[aria-current="page"] {
+    background: var(--jmu-purple);
+    border-left-color: var(--jmu-gold);
+    color: #fff;
+}
+.sidebar-nav > li:not(:has(a, form)) {
+    padding: 0.35rem 0.6rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #595959;
+}
+.mobile-nav-list a[aria-current="page"] { color: var(--jmu-purple); font-weight: 700; }
+
+.page-content { padding: 1.5rem 2rem 2.5rem; }
+
+/* Headings in purple, page title underlined with a gold rule */
+h1, h2, h3, h4, .h1, .h2, .h3, .h4 { color: var(--jmu-purple); }
+main h1 {
+    font-weight: 700;
+    padding-bottom: 0.4rem;
+    margin-bottom: 1rem;
+    border-bottom: 3px solid var(--jmu-gold);
+}
+a { color: var(--jmu-purple); }
+a:hover { color: var(--jmu-purple-dark); }
+
+/* Buttons */
+.btn-primary {
+    --bs-btn-bg: #450084;
+    --bs-btn-border-color: #450084;
+    --bs-btn-hover-bg: #32005f;
+    --bs-btn-hover-border-color: #32005f;
+    --bs-btn-active-bg: #250047;
+    --bs-btn-active-border-color: #250047;
+    --bs-btn-disabled-bg: #450084;
+    --bs-btn-disabled-border-color: #450084;
+    --bs-btn-focus-shadow-rgb: 203, 182, 119;
+}
+.btn-outline-primary {
+    --bs-btn-color: #450084;
+    --bs-btn-border-color: #450084;
+    --bs-btn-hover-bg: #450084;
+    --bs-btn-hover-border-color: #450084;
+    --bs-btn-active-bg: #32005f;
+    --bs-btn-active-border-color: #32005f;
+    --bs-btn-focus-shadow-rgb: 69, 0, 132;
+}
+.btn-outline-secondary {
+    --bs-btn-color: #450084;
+    --bs-btn-border-color: #b599ce;
+    --bs-btn-hover-color: #333333;
+    --bs-btn-hover-bg: #f4efe1;
+    --bs-btn-hover-border-color: #ad9c65;
+    --bs-btn-active-color: #333333;
+    --bs-btn-active-bg: #eae1c6;
+    --bs-btn-active-border-color: #ad9c65;
+}
+.btn-link {
+    --bs-btn-color: #450084;
+    --bs-btn-hover-color: #32005f;
+}
+.btn:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+    outline: 3px solid var(--jmu-purple);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 6px var(--jmu-gold);
+}
+
+/* Forms */
+.form-control:focus,
+.form-select:focus,
+.form-check-input:focus {
+    border-color: #b599ce;
+    box-shadow: 0 0 0 0.25rem rgba(69, 0, 132, 0.2);
+}
+.form-check-input:checked { background-color: #450084; border-color: #450084; }
+.form-label { font-weight: 600; }
+
+/* Tables: purple header row */
+.table > thead > tr > th {
+    background: var(--jmu-purple);
+    color: #fff;
+    border-color: var(--jmu-purple-dark);
+}
+.table-primary,
+.table > thead > tr > th.table-primary {
+    --bs-table-bg: var(--jmu-gold);
+    --bs-table-color: #333333;
+    background: var(--jmu-gold);
+    color: #333333;
+}
+.week-calendar thead th { vertical-align: top; }
+
+/* Queue status colors. Bootstrap's yellow "warning" text is too faint on white,
+   so "Waiting" uses JMU dark gold darkened until it's readable. */
+.text-warning { color: #735f1e !important; }
+.text-success { color: #146c43 !important; }
+
+/* allauth's sign in / sign up / password pages render plain inputs and buttons
+   (no Bootstrap classes), so give those the same look as the rest of the site. */
+main form input:is([type="text"], [type="email"], [type="password"], [type="search"], [type="url"], [type="tel"], [type="number"]):not(.form-control) {
+    display: block;
+    width: 100%;
+    max-width: 24rem;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid #b2b2b2;
+    border-radius: 0.375rem;
+    font: inherit;
+}
+main form input:is([type="text"], [type="email"], [type="password"], [type="search"], [type="url"], [type="tel"], [type="number"]):not(.form-control):focus {
+    outline: none;
+    border-color: #b599ce;
+    box-shadow: 0 0 0 0.25rem rgba(69, 0, 132, 0.2);
+}
+main form p > label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
+main form p > label:has(+ input[type="checkbox"]) { display: inline; }
+main form button:not(.btn),
+main form input[type="submit"]:not(.btn) {
+    padding: 0.45rem 1.1rem;
+    border: 1px solid var(--jmu-purple);
+    border-radius: 0.375rem;
+    background: var(--jmu-purple);
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+}
+main form button:not(.btn):hover,
+main form input[type="submit"]:not(.btn):hover { background: var(--jmu-purple-dark); }
+
+/* Logout sits in the sidebar like the other links */
+.sidebar-nav #logout-form { display: block; }
+.sidebar-nav #logout-form button { padding: 0.35rem 0.6rem; margin: 0; font-weight: 500; }
+
+/* Cards, badges, alerts */
+.card { border-color: var(--jmu-purple-light); border-top: 4px solid var(--jmu-purple); }
+.card-title { color: var(--jmu-purple); }
+.badge.text-bg-info { background-color: var(--jmu-purple-light) !important; color: var(--jmu-purple-dark) !important; }
+.alert-info {
+    --bs-alert-bg: #f1ebf7;
+    --bs-alert-border-color: #dacce6;
+    --bs-alert-color: #32005f;
+    --bs-alert-link-color: #32005f;
+}
+
+/* Details/summary toggles (help page, queue) */
+details > summary { color: var(--jmu-purple); font-weight: 600; cursor: pointer; }
+
+/* Pagination */
+.pagination .page-links { display: inline-flex; gap: 0.75rem; align-items: center; }
+.pagination .page-links a {
+    padding: 0.3rem 0.8rem;
+    border: 1px solid var(--jmu-purple);
+    border-radius: 0.3rem;
+    text-decoration: none;
+}
+.pagination .page-links a:hover { background: var(--jmu-purple); color: #fff; }
+
+/* Footer */
+.site-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 1rem;
+    background: var(--jmu-purple);
+    border-top: 4px solid var(--jmu-gold);
+    color: #fff;
+    font-size: 0.875rem;
+}
+
+@media (max-width: 575.98px) {
+    .site-header { padding: 0.6rem 0.9rem; }
+    .site-brand-mark { width: 2.2rem; height: 2.2rem; }
+    .site-brand-name { font-size: 1.15rem; }
+    .page-content { padding: 1rem 0.9rem 2rem; }
+    .site-body > .row { align-content: flex-start; }
+    .site-footer { flex-direction: column; align-items: center; gap: 0.15rem; }
+    .site-footer [aria-hidden="true"] { display: none; }
+}
+
 .sidebar-nav {
     margin-top: 20px;
     padding: 0;
@@ -44,7 +335,7 @@
     text-decoration: underline;
 }
 /* An office hours meeting */
-.calendar-block { background: #cfe2ff; border-color: #0d6efd; }
+.calendar-block { background: #f1ebf7; border-color: #450084; }
 /* A meeting cancelled for that one date */
 .calendar-block-cancelled { background: #f8f9fa; border-color: #adb5bd; color: #6c757d; }
 .calendar-block-cancelled strong { text-decoration: line-through; }
@@ -65,13 +356,14 @@
     float: right;
     margin: -0.25rem -0.25rem 0.25rem 0.25rem;
     padding: 0 0.45rem;
-    border: 1px solid #0d6efd;
+    border: 1px solid #450084;
     border-radius: 0.25rem;
     line-height: 1.4;
+    color: #450084;
     text-decoration: none;
 }
 .calendar-add:hover,
-.calendar-add:focus { background: #0d6efd; color: #fff; }
+.calendar-add:focus { background: #450084; color: #fff; }
 .calendar-block { clear: both; }
 .calendar-block .calendar-queue-count { font-weight: 600; }
 
@@ -83,8 +375,9 @@
     z-index: 1050;
     padding: 0.5rem 1rem;
     background: #fff;
-    color: #000;
-    border: 2px solid #000;
+    color: #450084;
+    border: 2px solid #450084;
+    font-weight: 600;
 }
 
 .skip-link:focus {
@@ -95,8 +388,8 @@
     .mobile-sidebar {
         display: block;
         width: 100%;
-        background-color: #ffffff;
-        border-bottom: 1px solid #dee2e6;
+        background-color: #f4efe1;
+        border-bottom: 1px solid #dfd2aa;
         padding: 0.25rem;
     }
 
@@ -171,13 +464,13 @@
 
     .mobile-nav-list a:hover,
     .mobile-nav-list summary:hover {
-        background-color: #e9ecef;
+        background-color: #eae1c6;
     }
 
     .mobile-nav-list a:focus-visible,
     .mobile-nav-list summary:focus-visible,
     .mobile-logout:focus-visible {
-        outline: 3px solid #0d6efd;
+        outline: 3px solid #450084;
         outline-offset: -3px;
     }
 
