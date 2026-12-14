@@ -4,6 +4,8 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from django.db import transaction
+from django.db.models import Q
 
 from . import schedule_io
 from .models import (BusyTime, Course, OfficeHourQueue, OfficeHours, Schedule, ScheduleSession, SessionOverride,
@@ -458,3 +460,41 @@ class AccountDeleteForm(BootstrapFormMixin, forms.Form):
         if not self.user.check_password(password):
             raise ValidationError(_('Incorrect password. Please try again.'))
         return password
+
+
+class ProfileCoursesForm(BootstrapFormMixin, forms.Form):
+    """Checkbox list for a student or professor to update their courses."""
+    courses = forms.ModelMultipleChoiceField(
+        queryset=Course.objects.none(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        label=_('Select your courses'),
+    )
+
+    def __init__(self, *args, account, **kwargs):
+        self.account = account
+        super().__init__(*args, **kwargs)
+
+        if account.is_professor:
+            # Show the professor's own courses plus any unassigned courses
+            # so they can't accidentally reassign another professor's section.
+            self.fields['courses'].queryset = (
+                Course.objects
+                .filter(Q(professor=account) | Q(professor__isnull=True))
+                .select_related('department')
+            )
+            self.fields['courses'].initial = account.courses.all()
+        else:
+            self.fields['courses'].queryset = Course.objects.select_related('professor', 'department')
+            self.fields['courses'].initial = account.student_courses.all()
+
+    def save(self):
+        selected = self.cleaned_data['courses']
+        if self.account.is_professor:
+            with transaction.atomic():
+                # Unassign courses this professor unchecked
+                self.account.courses.exclude(pk__in=selected).update(professor=None)
+                # Assign checked courses to this professor
+                selected.update(professor=self.account)
+        else:
+            self.account.student_courses.set(selected)

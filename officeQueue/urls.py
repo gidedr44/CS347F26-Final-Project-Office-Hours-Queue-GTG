@@ -57,4 +57,5 @@ urlpatterns = [
     path('account/<int:pk>/student/update/', views.ProfileStudentUpdate.as_view(), name='profile-student-update'),
     path('account/<int:pk>/professor/update/', views.ProfileProfessorUpdate.as_view(), name='profile-professor-update'),
     path('account/<int:pk>/delete/', views.AccountDeleteView.as_view(), name='account-delete'),
+    path('account/<int:pk>/courses/', views.ProfileCoursesUpdateView.as_view(), name='profile-courses-update'),
 ]

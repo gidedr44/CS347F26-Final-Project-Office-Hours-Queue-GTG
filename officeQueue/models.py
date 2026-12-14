@@ -83,9 +83,8 @@ class Course(models.Model):
     # course id should only be used for backend
     course_id = models.PositiveBigIntegerField(unique=True, null=True, blank=True)
     section = models.CharField(max_length=10, help_text="e.g. 001")
-    professor = models.ForeignKey(
-        UserAccounts, on_delete=models.CASCADE, related_name='courses',
-        limit_choices_to={'role': UserAccounts.Role.PROFESSOR})
+    professor = models.ForeignKey(UserAccounts, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='courses', limit_choices_to={'role': UserAccounts.Role.PROFESSOR})
     student = models.ManyToManyField(UserAccounts, blank=True, related_name='student_courses',
                                 limit_choices_to={'role': UserAccounts.Role.STUDENT})
     department = models.ForeignKey(

@@ -18,8 +18,8 @@ from django.contrib.auth import logout
 
 from . import schedule_io, canvas_api
 from .forms import (BusyTimeFormSet, CourseForm, IcsImportForm, JoinQueueForm, OfficeHoursCourseFilterForm, OfficeHoursForm,
-                    QueueEntryStatusForm, ScheduleForm, ScheduleSessionFormSet,
-                    SessionOverrideForm, ProfileProfessorUpdateForm, ProfileStudentUpdateForm, AccountDeleteForm)
+                    QueueEntryStatusForm, ScheduleForm, ScheduleSessionFormSet, SessionOverrideForm, 
+                    ProfileProfessorUpdateForm, ProfileStudentUpdateForm, ProfileCoursesForm, AccountDeleteForm)
 from .models import (BusyTime, UserAccounts, Course, Schedule, OfficeHours, OfficeHourQueue, SessionOccurrence,
                      SessionOverride, busy_conflicts, busy_occurrences, schedule_overlaps)
 
@@ -71,7 +71,7 @@ class ProfessorListView(LoginRequiredMixin, generic.ListView):
     model = UserAccounts
     context_object_name = 'professor_list'
     template_name = 'officeQueue/professor_list.html'
-    paginate_by = 10
+    paginate_by = 20
 
     def get_queryset(self):
         return (UserAccounts.objects
@@ -102,7 +102,7 @@ class AccountDetailView(generic.DetailView):
 
 class CourseListView(LoginRequiredMixin, generic.ListView):
     model = Course
-    paginate_by = 10
+    paginate_by = 20
 
     def get_queryset(self):
         return Course.objects.select_related('professor', 'department')
@@ -214,7 +214,7 @@ class MyReservationsView(LoginRequiredMixin, generic.ListView):
     model = OfficeHourQueue
     context_object_name = 'queue_entries'
     template_name = 'officeQueue/my_reservations.html'
-    paginate_by = 10
+    paginate_by = 20
 
     def get_queryset(self):
         profile = _profile_for(self.request.user)
@@ -229,7 +229,7 @@ class ProfessorQueueView(PermissionRequiredMixin, generic.ListView):
     permission_required = 'officeQueue.can_manage_queue'
     context_object_name = 'queue_entries'
     template_name = 'officeQueue/professor_queue.html'
-    paginate_by = 10
+    paginate_by = 20
 
     def get_queryset(self):
         profile = _profile_for(self.request.user)
@@ -603,7 +603,7 @@ class MyScheduleListView(ProfessorOrAdminMixin, generic.ListView):
     model = Schedule
     context_object_name = 'schedules'
     template_name = 'officeQueue/my_schedules.html'
-    paginate_by = 10
+    paginate_by = 20
 
     def get_queryset(self):
         return (_visible_schedules(self.request.user)
@@ -893,5 +893,27 @@ class ScheduleHelpView(LoginRequiredMixin, generic.TemplateView):
     template_name = 'officeQueue/schedule_help.html'
 
 
-# Canvas API --------------------------------------
-# Everything canvas api related goes here
+class ProfileCoursesUpdateView(LoginRequiredMixin, generic.FormView):
+    """Allow a logged-in student or professor to check/uncheck their courses."""
+    form_class = ProfileCoursesForm
+    template_name = 'officeQueue/profile_courses_form.html'
+
+    def dispatch(self, request, *args, **kwargs):
+        # Only allow users to edit their own profile's courses (matches Profile*Update).
+        self.account = get_object_or_404(UserAccounts, pk=kwargs['pk'], user=request.user)
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['account'] = self.account
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['account'] = self.account
+        return context
+
+    def form_valid(self, form):
+        form.save()
+        messages.success(self.request, _('Your courses have been updated.'))
+        return HttpResponseRedirect(self.account.get_absolute_url())

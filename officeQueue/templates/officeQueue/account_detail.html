@@ -20,6 +20,11 @@
           <li>No courses listed.</li>
         {% endfor %}
       </ul>
+      {% if request.user == account.user %}
+        <a href="{% url 'profile-courses-update' account.pk %}" class="btn btn-outline-primary btn-sm mb-3">
+          Edit Courses
+        </a>
+      {% endif %}
 
       <h2>Office hours calendars</h2>
       <ul>
@@ -53,12 +58,19 @@
     <div class="ms-4 mt-4">
       <h2>Courses</h2>
       <ul>
+        {% if request.user == account.user %}
         {% for course in account.student_courses.all %}
           <li><a href="{{ course.get_absolute_url }}">{{ course }}</a></li>
         {% empty %}
           <li>No courses listed.</li>
         {% endfor %}
+        {% endif %}
       </ul>
+      {% if request.user == account.user %}
+        <a href="{% url 'profile-courses-update' account.pk %}" class="btn btn-outline-primary btn-sm mb-3">
+          Change Courses
+        </a>
+      {% endif %}
 
       {% comment "Code below is used to test if the Canvas API works" %}
       <h2>Canvas Favorite Courses (API Test)</h2>

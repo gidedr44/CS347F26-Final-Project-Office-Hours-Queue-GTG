@@ -5,7 +5,7 @@
 {% block content %}
   <h1>{{ course.course_number }}-{{ course.section }}: {{ course.course_name }}</h1>
 
-  <p><strong>Professor:</strong> <a href="{{ course.professor.get_absolute_url }}">{{ course.professor }}</a></p>
+  <p><strong>Professor:</strong>{% if course.professor %}<a href="{{ course.professor.get_absolute_url }}">{{ course.professor }}</a>{% else %}Unassigned{% endif %}</p>
   <p><strong>Department:</strong> {{ course.department|default:"None" }}</p>
   <p><strong>Section:</strong> {{ course.section|default:"No section was declared" }}</p>
   <p>More details about this course can be found on the JMU website at: <a href="https://catalog.jmu.edu/courses/">Academic Catalog</a></p>
