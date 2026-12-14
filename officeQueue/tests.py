@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -1961,3 +1961,35 @@ class ProfessorGroupTests(TestCase):
         new = get_user_model().objects.get(pk=new.pk)
         self.assertEqual(new.profile.role, 'P', response.content.decode()[:0])
         self.assertTrue(new.has_perm('officeQueue.add_schedule'))
+
+
+CANVAS_TEST_PROVIDER = {
+    'openid_connect': {
+        'APPS': [{
+            'provider_id': 'canvas',
+            'name': 'JMU Canvas',
+            'client_id': 'test-client',
+            'secret': 'test-secret',
+            'settings': {'server_url': 'https://canvas.example.edu/.well-known/oauth-authorization-server'},
+        }],
+    },
+}
+
+
+class CanvasSignInLinkTests(TestCase):
+    """Sign in and sign up offer Canvas whenever the server has Canvas configured."""
+
+    @override_settings(SOCIALACCOUNT_PROVIDERS=CANVAS_TEST_PROVIDER)
+    def test_sign_in_and_sign_up_show_the_canvas_link(self):
+        canvas_login = '/accounts/oidc/canvas/login/'
+        for url in (reverse('account_login'), reverse('account_signup')):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, canvas_login)
+            self.assertContains(response, 'JMU Canvas')
+
+    @override_settings(SOCIALACCOUNT_PROVIDERS={})
+    def test_no_canvas_link_without_canvas_settings(self):
+        # Without CANVAS_* in .env there is no provider, so there is no link to show.
+        response = self.client.get(reverse('account_login'))
+        self.assertNotContains(response, '/accounts/oidc/canvas/login/')
