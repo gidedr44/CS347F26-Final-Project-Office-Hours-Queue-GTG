@@ -234,3 +234,5 @@ staticfiles/
 
 # .vscode stuff that was used for testing
 .vscode
+# Test database
+test_db.sqlite3

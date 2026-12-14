@@ -36,6 +36,12 @@ SECRET_KEY = env(
 DEBUG = env.bool('DEBUG', default=True)
 
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
+# Entries must include the scheme, e.g. https://*.yourdomain.dev
+CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
+
+# Caddy terminates HTTPS and forwards plain HTTP; trust its header so Django
+# knows the original request was secure.
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 
 # Application definition
@@ -57,6 +63,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -89,12 +96,12 @@ WSGI_APPLICATION = 'officequeue_config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+# Uses DATABASE_URL when set (Postgres on the server), otherwise local SQLite.
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    'default': env.db('DATABASE_URL', default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
 }
+if DATABASES['default']['ENGINE'] == 'django.db.backends.sqlite3':
+    DATABASES['default']['TEST'] = {'NAME': BASE_DIR / 'test_db.sqlite3'}
 
 
 # Password validation
@@ -132,7 +139,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
-STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATIC_ROOT = BASE_DIR / "staticfiles"
 
 
 # Email
@@ -167,7 +174,7 @@ if GOOGLE_CLIENT_ID:
         'APPS': [
             {
                 'client_id': GOOGLE_CLIENT_ID,
-                'secret': env.str('GOOGLE_CLIENT_SECRET'),
+                'secret': env.str('GOOGLE_CLIENT_SECRET', default=''),
             },
         ],
         'SCOPE': ['profile', 'email'],
@@ -181,8 +188,8 @@ if env.bool('CANVAS_ENABLED', default=False):
             {
                 'provider_id': 'canvas',
                 'name': 'JMU Canvas',
-                'client_id': env.str('CANVAS_CLIENT_ID'),
-                'secret': env.str('CANVAS_CLIENT_SECRET'),
+                'client_id': env.str('CANVAS_CLIENT_ID', default=''),
+                'secret': env.str('CANVAS_CLIENT_SECRET', default=''),
                 'settings': {
                     'server_url': f'{CANVAS_PROXY}/.well-known/oauth-authorization-server',
                     'scope': ['openid'],
