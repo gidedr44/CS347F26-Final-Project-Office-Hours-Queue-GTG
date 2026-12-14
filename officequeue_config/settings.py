@@ -145,11 +145,31 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
+# Configured from the environment. The default console backend prints email to
+# the terminal, so local development never sends real mail. On a server, set
+# EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend plus the EMAIL_*
+# variables in .env.
+#
+# Django 6.1 deprecates the EMAIL_BACKEND/EMAIL_HOST/... *settings* and refuses
+# to start if they are defined alongside MAILERS, so the env values feed MAILERS.
+EMAIL_BACKEND = env('EMAIL_BACKEND', default='django.core.mail.backends.console.EmailBackend')
+EMAIL_OPTIONS = {}
+if EMAIL_BACKEND == 'django.core.mail.backends.smtp.EmailBackend':
+    EMAIL_OPTIONS = {
+        'host': env('EMAIL_HOST', default=''),
+        'port': env.int('EMAIL_PORT', default=587),
+        'use_tls': env.bool('EMAIL_USE_TLS', default=True),
+        'username': env('EMAIL_HOST_USER', default=''),
+        'password': env('EMAIL_HOST_PASSWORD', default=''),
+    }
 MAILERS = {
     'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        'BACKEND': EMAIL_BACKEND,
+        'OPTIONS': EMAIL_OPTIONS,
     },
 }
+del EMAIL_BACKEND, EMAIL_OPTIONS
+DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL', default='webmaster@localhost')
 
 # django-allauth
 AUTHENTICATION_BACKENDS = [
