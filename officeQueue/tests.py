@@ -151,13 +151,14 @@ class GenericViewTests(TestCase):
         self.assertNotContains(response, 'John Smith')
 
     def test_professor_list_is_paginated(self):
-        for i in range(12):
+        # 20 professors per page: the 1 from setUp plus 22 more makes 2 pages (20 + 3).
+        for i in range(22):
             UserAccounts.objects.create(
                 name=f'Prof {i:02}', email=f'p{i}@jmu.edu', role=UserAccounts.Role.PROFESSOR,
                 university_id=f'PX{i}')
         response = self.client.get(reverse('professors'))
         self.assertTrue(response.context['is_paginated'])
-        self.assertEqual(len(response.context['professor_list']), 10)
+        self.assertEqual(len(response.context['professor_list']), 20)
         response = self.client.get(reverse('professors') + '?page=2')
         self.assertEqual(len(response.context['professor_list']), 3)
 
